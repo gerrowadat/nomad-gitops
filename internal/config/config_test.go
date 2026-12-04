@@ -1157,3 +1157,40 @@ func TestLoadFromArgs_FreezeAPIRequiresAnAPIKey(t *testing.T) {
 		t.Errorf("--enable-freeze-api with a key should be accepted, got %v", err)
 	}
 }
+
+func TestLoadFromArgs_TLSKeyExchangeDefault(t *testing.T) {
+	os.Unsetenv("TLS_KEY_EXCHANGE")
+	cfg, err := LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TLSKeyExchange != "hybrid-preferred" {
+		t.Errorf("TLSKeyExchange = %q, want hybrid-preferred", cfg.TLSKeyExchange)
+	}
+}
+
+func TestLoadFromArgs_TLSKeyExchangeFromEnvAndFlag(t *testing.T) {
+	t.Setenv("TLS_KEY_EXCHANGE", "compat")
+	cfg, err := LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TLSKeyExchange != "compat" {
+		t.Errorf("env: TLSKeyExchange = %q, want compat", cfg.TLSKeyExchange)
+	}
+	cfg, err = LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git", "--tls-key-exchange", "hybrid-only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TLSKeyExchange != "hybrid-only" {
+		t.Errorf("flag: TLSKeyExchange = %q, want hybrid-only", cfg.TLSKeyExchange)
+	}
+}
+
+func TestLoadFromArgs_InvalidTLSKeyExchangeRejected(t *testing.T) {
+	os.Unsetenv("TLS_KEY_EXCHANGE")
+	_, err := LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git", "--tls-key-exchange", "p256"})
+	if err == nil || !strings.Contains(err.Error(), "TLS_KEY_EXCHANGE") {
+		t.Errorf("want a TLS_KEY_EXCHANGE error, got %v", err)
+	}
+}

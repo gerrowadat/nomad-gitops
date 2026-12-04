@@ -214,6 +214,16 @@ secret-like names are redacted before the diff is stored, so they never reach
 `/diffs` or the API. The diff structure and field names are kept. Set
 `--redact-secrets=false` to show real values. See [Monitoring](monitoring.md).
 
+## TLS to Nomad or my git server fails after upgrading (`handshake failure`)
+
+Since the `--tls-key-exchange` flag was added, outbound TLS offers hybrid
+post-quantum groups plus classical `X25519` and `P-384`, and no longer offers
+P-256. A server (or a TLS-terminating proxy in front of it) that only supports
+P-256 for key exchange cannot complete a handshake. Enable `X25519` or `P-384`
+on that endpoint, or set `--tls-key-exchange=compat` while you do. The
+`nomad_gitops_tls_handshakes_total` metric shows which group each target
+negotiates. See [TLS key exchange](design/tls-key-exchange.md).
+
 ## Can one instance watch multiple namespaces?
 
 An instance watches one `--nomad-namespace`. Run one per namespace (and, with

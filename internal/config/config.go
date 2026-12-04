@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
 )
 
 type Config struct {
@@ -139,6 +141,10 @@ type Config struct {
 	// accumulate history over a long-running process. 0 disables reclones.
 	RecloneInterval time.Duration
 
+	// TLSKeyExchange selects the key-exchange groups offered on outbound TLS
+	// (Nomad API, git over https). See internal/tlspolicy.
+	TLSKeyExchange string
+
 	// Logging
 	LogLevel string
 }
@@ -201,6 +207,8 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	fs.DurationVar(&c.MaxNomadStaleness, "max-nomad-staleness", envDurationOrDefault("MAX_NOMAD_STALENESS", 0), "Maximum time since last successful Nomad diff check before forcing a refresh (0 disables)")
 	fs.DurationVar(&c.RecloneInterval, "reclone-interval", envDurationOrDefault("RECLONE_INTERVAL", 24*time.Hour), "How often to discard and re-fetch the in-memory git clone to reclaim memory that grows as pulls accumulate history (0 disables)")
 
+	fs.StringVar(&c.TLSKeyExchange, "tls-key-exchange", envOrDefault("TLS_KEY_EXCHANGE", string(tlspolicy.Default)), "Key exchange groups offered on outbound TLS (Nomad API, git over https): hybrid-preferred (hybrid post-quantum X25519MLKEM768/SecP384r1MLKEM1024 first, classical X25519/P-384 fallback, no P-256), hybrid-only (hybrid groups only, TLS 1.3 required), or compat (hybrid-preferred plus the P-256 groups).")
+
 	fs.StringVar(&c.LogLevel, "log-level", envOrDefault("LOG_LEVEL", "info"), "Log level: debug, info, warn, error")
 
 	if err := fs.Parse(args); err != nil {
@@ -220,6 +228,10 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	case "none", "image-only", "full":
 	default:
 		return nil, fmt.Errorf("--default-update-policy / DEFAULT_UPDATE_POLICY must be one of none, image-only, full; got %q", c.DefaultUpdatePolicy)
+	}
+
+	if _, err := tlspolicy.ParseMode(c.TLSKeyExchange); err != nil {
+		return nil, fmt.Errorf("--tls-key-exchange / TLS_KEY_EXCHANGE: %w", err)
 	}
 
 	switch c.FlapGuard {

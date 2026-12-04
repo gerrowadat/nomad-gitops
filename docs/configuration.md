@@ -49,6 +49,7 @@ read at startup; flags override them when explicitly passed.
 | `--max-git-staleness` | `MAX_GIT_STALENESS` | `0` (disabled) | If the git repo has not been successfully fetched within this window, force an immediate fetch. Set to `0` to disable. E.g. `--max-git-staleness=30m` |
 | `--max-nomad-staleness` | `MAX_NOMAD_STALENESS` | `0` (disabled) | If the Nomad diff check has not run within this window, force an immediate check. Set to `0` to disable. E.g. `--max-nomad-staleness=10m` |
 | `--reclone-interval` | `RECLONE_INTERVAL` | `24h` | How often to discard the in-memory git clone and fetch a fresh one, reclaiming the object store that grows as pulls accumulate history over a long-running process. Runs from the same loop as polling, so it never overlaps a pull. Set to `0` to disable. |
+| `--tls-key-exchange` | `TLS_KEY_EXCHANGE` | `hybrid-preferred` | Key-exchange groups offered on outbound TLS (the Nomad API and git over `https://`). `hybrid-preferred`: hybrid post-quantum `X25519MLKEM768` and `SecP384r1MLKEM1024`, falling back to classical `X25519` or `P-384`; no P-256 group is offered. `hybrid-only`: the two hybrid groups only, TLS 1.3 required. `compat`: `hybrid-preferred` plus `SecP256r1MLKEM768` and `P-256`, for peers that offer nothing else. Does not affect git over SSH or the HTTP listener (plain HTTP). See [TLS key exchange](design/tls-key-exchange.md). |
 | `--log-level` | `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 
 Logs are written to stderr as JSON (structured via `log/slog`).

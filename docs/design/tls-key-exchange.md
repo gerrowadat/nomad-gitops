@@ -1,0 +1,79 @@
+# Design: outbound TLS key exchange
+
+**Status**: implemented (unreleased). Adds `--tls-key-exchange` /
+`TLS_KEY_EXCHANGE`, default `hybrid-preferred`.
+
+## Problem
+
+nomad-gitops makes two kinds of outbound TLS connection: to the Nomad API (when
+`--nomad-addr` is `https://`) and to the git remote (when `--repo-url` is
+`https://`). Both carry credentials: the Nomad ACL token, and the git token if
+one is set. Traffic recorded today can be decrypted later if the key exchange
+is broken later ("harvest now, decrypt later"), so the key exchange should be
+post-quantum where the peer supports it.
+
+Separately, NIST P-256 is treated here as weak and being phased out, so it
+should not be offered by default, in either its classical form or as the
+classical half of a hybrid.
+
+## What shipped
+
+A small package, `internal/tlspolicy`, builds the `*tls.Config` for both
+clients. Three modes:
+
+| Mode | Groups offered | Min TLS |
+|------|----------------|---------|
+| `hybrid-preferred` (default) | `X25519MLKEM768`, `SecP384r1MLKEM1024`, `X25519`, `P-384` | 1.2 |
+| `hybrid-only` | `X25519MLKEM768`, `SecP384r1MLKEM1024` | 1.3 |
+| `compat` | the above plus `SecP256r1MLKEM768`, `P-256` | 1.2 |
+
+- **Nomad API.** `nomadapi.NewClient` only applies its own TLS setup
+  (`NOMAD_CACERT`, `NOMAD_CLIENT_CERT`, `NOMAD_TLS_SERVER_NAME`, ...) when it
+  builds the HTTP client itself. nomad-gitops now supplies the client, so it
+  calls `nomadapi.ConfigureTLS` itself and keeps nomadapi's HTTP/1-only and
+  10s handshake timeout defaults. `unix://` addresses are left to nomadapi.
+- **git over https.** go-git has no per-clone transport option, only the
+  process-wide protocol table, so the watcher installs its own `https`
+  transport there. go-git clones that transport when an endpoint needs its
+  own CA bundle or client certificate, so the policy carries over.
+- **Metric.** `nomad_gitops_tls_handshakes_total{target,version,group,hybrid}`
+  records what each handshake negotiated, so an operator can see which peers
+  still fall back to classical before moving to `hybrid-only`.
+
+## Decisions
+
+**Policy is a set, not an order.** Since Go 1.24, `tls.Config.CurvePreferences`
+order is ignored; Go picks from the list by its own internal preference, which
+already ranks the hybrids first. The only lever is which groups are offered.
+That is why "prefer hybrid" is expressed as "offer hybrids plus a short
+classical fallback" rather than as an ordering.
+
+**P-256 out by default, including `SecP256r1MLKEM768`.** The hybrid's ML-KEM
+half would still protect against a future quantum attacker, but the point of
+the default is to stop depending on P-256 at all. `X25519MLKEM768` and
+`SecP384r1MLKEM1024` cover the same peers in practice. `compat` brings both
+P-256 groups back for endpoints that cannot be fixed yet.
+
+**P-521 is not offered.** Every peer that supports P-521 also supports P-384
+or X25519 in practice; offering fewer groups keeps the policy easy to reason
+about.
+
+**`hybrid-preferred` rather than `hybrid-only` as default.** Plenty of Nomad
+clusters and git servers sit behind proxies or load balancers that do not yet
+speak ML-KEM. Failing closed by default would break those deployments on
+upgrade for no change in what nomad-gitops does. `hybrid-only` is there for
+operators who have checked the metric and want to enforce it.
+
+**Pure `MLKEM1024` is not offered.** The modes are about hybrid key exchange:
+if ML-KEM turns out to be weak, the classical half still holds.
+
+## Not covered
+
+- **git over SSH.** `golang.org/x/crypto/ssh` already prefers
+  `mlkem768x25519-sha256` key exchange; its host-key and P-256 key-exchange
+  algorithms are not changed by this flag.
+- **The HTTP listener.** nomad-gitops serves plain HTTP; TLS termination for
+  `/`, `/api/` and `/webhook` is left to whatever fronts it.
+- **Certificate signature algorithms.** Go does not expose a client-side
+  setting for these. A server certificate with a P-256 key still verifies;
+  the flag governs key exchange only.
