@@ -91,6 +91,9 @@ func installHTTPSTransport(cfg *config.Config, reg prometheus.Registerer) {
 		var tr *http.Transport
 		tr, err = tlspolicy.Transport(mode, "git", tlspolicy.HandshakeCounter(reg))
 		if err == nil {
+			if cfg.GitDisableP256 {
+				tr.TLSClientConfig.CurvePreferences = tlspolicy.WithoutP256(tr.TLSClientConfig.CurvePreferences)
+			}
 			gitclient.InstallProtocol("https", githttp.NewClient(&http.Client{Transport: tr}))
 			return
 		}
@@ -419,7 +422,15 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 		if err := w.setSSHHostKeyCallback(auth); err != nil {
 			return nil, err
 		}
+		if w.cfg.GitDisableP256 {
+			return newNoP256SSHAuth(auth)
+		}
 		return auth, nil
+	}
+	if w.cfg.GitDisableP256 && isSSHURL(w.cfg.RepoURL) {
+		// Without a key, go-git authenticates through the SSH agent with a
+		// client config it builds itself, which this wrapper cannot reach.
+		slog.Warn("--git-disable-p256 only restricts SSH when --git-ssh-key is set; with the SSH agent, P-256 may still be negotiated")
 	}
 	if w.cfg.GitToken != "" {
 		return &githttp.BasicAuth{

@@ -224,6 +224,14 @@ on that endpoint, or set `--tls-key-exchange=compat` while you do. The
 `nomad_gitops_tls_handshakes_total` metric shows which group each target
 negotiates. See [TLS key exchange](design/tls-key-exchange.md).
 
+## `--git-disable-p256` and SSH fails with a host key error
+
+With `--git-disable-p256`, ECDSA P-256 host keys are not accepted. If
+known_hosts only has the remote's `ecdsa-sha2-nistp256` entry, verification
+fails. Add its ed25519 key (`ssh-keyscan -t ed25519 github.com`). A P-256
+`--git-ssh-key` is also refused at startup. See
+[Git access](setup/git-access.md#disabling-p-256).
+
 ## Can one instance watch multiple namespaces?
 
 An instance watches one `--nomad-namespace`. Run one per namespace (and, with

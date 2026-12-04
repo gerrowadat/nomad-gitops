@@ -86,3 +86,21 @@ func TestHTTPSTransport_NegotiatesHybrid(t *testing.T) {
 		t.Errorf("hybrid git handshakes = %v, want 1", got)
 	}
 }
+
+func TestHTTPSTransport_DisableP256OverridesCompat(t *testing.T) {
+	restoreHTTPS(t)
+	NewWithRegistry(&config.Config{TLSKeyExchange: "compat", GitDisableP256: true}, nil, prometheus.NewRegistry())
+	got := httpsClient(t).Transport.(*http.Transport).TLSClientConfig.CurvePreferences
+	for _, g := range got {
+		if g == tls.CurveP256 || g == tls.SecP256r1MLKEM768 {
+			t.Errorf("P-256 group %v offered with --git-disable-p256", g)
+		}
+	}
+
+	NewWithRegistry(&config.Config{TLSKeyExchange: "compat"}, nil, prometheus.NewRegistry())
+	got = httpsClient(t).Transport.(*http.Transport).TLSClientConfig.CurvePreferences
+	want, _ := tlspolicy.Groups(tlspolicy.Compat)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("without the flag, compat groups = %v, want %v", got, want)
+	}
+}

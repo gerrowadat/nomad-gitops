@@ -21,6 +21,10 @@ type Config struct {
 	GitSSHKeyPath        string
 	GitSSHKeyPass        string
 	GitSSHKnownHostsFile string
+	// GitDisableP256 removes every NIST P-256 algorithm from connections to
+	// the git remote, over both https (TLS groups) and SSH (key exchange,
+	// host keys, client key), regardless of --tls-key-exchange.
+	GitDisableP256 bool
 
 	// Nomad
 	NomadAddr      string
@@ -167,6 +171,8 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	fs.StringVar(&c.GitSSHKeyPath, "git-ssh-key", envOrDefault("GIT_SSH_KEY", ""), "Path to SSH private key for git auth")
 	fs.StringVar(&c.GitSSHKeyPass, "git-ssh-key-password", envOrDefault("GIT_SSH_KEY_PASSWORD", ""), "SSH private key passphrase")
 	fs.StringVar(&c.GitSSHKnownHostsFile, "git-ssh-known-hosts", envOrDefault("GIT_SSH_KNOWN_HOSTS", ""), "Path to known_hosts file for SSH host key verification (defaults to ~/.ssh/known_hosts; set to empty string to use system defaults)")
+
+	fs.BoolVar(&c.GitDisableP256, "git-disable-p256", envBoolOrDefault("GIT_DISABLE_P256", false), "Never use NIST P-256 when talking to the git remote: over https, drop the P-256 TLS groups even under --tls-key-exchange=compat; over SSH, drop ecdh-sha2-nistp256 key exchange and P-256 host key algorithms, and refuse a P-256 --git-ssh-key. Off by default.")
 
 	fs.StringVar(&c.NomadAddr, "nomad-addr", envOrDefault("NOMAD_ADDR", "http://127.0.0.1:4646"), "Nomad API address")
 	fs.StringVar(&c.NomadToken, "nomad-token", envOrDefault("NOMAD_TOKEN", ""), "Nomad ACL token (static SecretID). Intended for manual running and testing; for a deployment under Nomad, use workload identity (see --nomad-login-auth-method).")

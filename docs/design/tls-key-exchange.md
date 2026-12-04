@@ -67,11 +67,33 @@ operators who have checked the metric and want to enforce it.
 **Pure `MLKEM1024` is not offered.** The modes are about hybrid key exchange:
 if ML-KEM turns out to be weak, the classical half still holds.
 
+## `--git-disable-p256`
+
+A separate, opt-in switch for the git remote only, so P-256 can be turned off
+for GitHub (or any other remote) once it no longer needs it, regardless of
+`--tls-key-exchange` and without a new release.
+
+- Over https it removes the P-256 groups from the git transport, which only
+  matters under `compat`.
+- Over SSH it wraps go-git's public-key auth method and restricts the
+  `ssh.ClientConfig` it returns: key exchanges and host key algorithms become
+  x/crypto/ssh's supported lists minus anything on `nistp256`, keeping the
+  library's order. go-git's own hook for this (`gitssh.NewClient` with an
+  override config) copies every field of the override, auth and host key
+  callback included, so it cannot be used to change just the algorithms.
+- A P-256 client key is refused at startup rather than silently used.
+- SSH-agent auth is not covered: go-git builds that config internally.
+
+It is off by default because GitHub, like most hosts, still offers an ECDSA
+P-256 host key, and many existing known_hosts files pin only that one;
+turning it on requires an ed25519 entry.
+
 ## Not covered
 
-- **git over SSH.** `golang.org/x/crypto/ssh` already prefers
-  `mlkem768x25519-sha256` key exchange; its host-key and P-256 key-exchange
-  algorithms are not changed by this flag.
+- **git over SSH by default.** `golang.org/x/crypto/ssh` already prefers
+  `mlkem768x25519-sha256` key exchange, but still allows
+  `ecdh-sha2-nistp256` and P-256 host keys. `--tls-key-exchange` does not
+  change that; `--git-disable-p256` (below) does.
 - **The HTTP listener.** nomad-gitops serves plain HTTP; TLS termination for
   `/`, `/api/` and `/webhook` is left to whatever fronts it.
 - **Certificate signature algorithms.** Go does not expose a client-side

@@ -232,3 +232,17 @@ func TestHandshake_TLS12RecordedAsUnknownGroup(t *testing.T) {
 		t.Errorf("TLS 1.2 handshake count = %v, want 1", got)
 	}
 }
+
+func TestWithoutP256(t *testing.T) {
+	compat := mustGroups(t, Compat)
+	got := WithoutP256(compat)
+	if hasP256(got) {
+		t.Errorf("WithoutP256 left a P-256 group: %v", got)
+	}
+	if !slices.Equal(got, mustGroups(t, HybridPreferred)) {
+		t.Errorf("WithoutP256(compat) = %v, want the hybrid-preferred set", got)
+	}
+	if !hasP256(compat) {
+		t.Error("WithoutP256 modified its input")
+	}
+}

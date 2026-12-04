@@ -87,6 +87,19 @@ func Groups(m Mode) ([]tls.CurveID, error) {
 	return out, nil
 }
 
+// WithoutP256 returns groups with every P-256-based group removed (classical
+// CurveP256 and the SecP256r1MLKEM768 hybrid). It returns a new slice.
+func WithoutP256(groups []tls.CurveID) []tls.CurveID {
+	out := make([]tls.CurveID, 0, len(groups))
+	for _, g := range groups {
+		if g == tls.CurveP256 || g == tls.SecP256r1MLKEM768 {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
 // IsHybrid reports whether id is a hybrid post-quantum key exchange.
 func IsHybrid(id tls.CurveID) bool {
 	switch id {

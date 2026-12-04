@@ -1194,3 +1194,29 @@ func TestLoadFromArgs_InvalidTLSKeyExchangeRejected(t *testing.T) {
 		t.Errorf("want a TLS_KEY_EXCHANGE error, got %v", err)
 	}
 }
+
+func TestLoadFromArgs_GitDisableP256(t *testing.T) {
+	os.Unsetenv("GIT_DISABLE_P256")
+	cfg, err := LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GitDisableP256 {
+		t.Error("GitDisableP256 should default to false")
+	}
+	t.Setenv("GIT_DISABLE_P256", "true")
+	cfg, err = LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.GitDisableP256 {
+		t.Error("GIT_DISABLE_P256=true not honoured")
+	}
+	cfg, err = LoadFromArgs(newFS(), []string{"--repo-url", "https://example.com/r.git", "--git-disable-p256=false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GitDisableP256 {
+		t.Error("flag should override env")
+	}
+}

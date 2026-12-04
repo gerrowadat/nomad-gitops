@@ -13,6 +13,7 @@ read at startup; flags override them when explicitly passed.
 | `--git-ssh-key` | `GIT_SSH_KEY` | | Path to SSH private key |
 | `--git-ssh-key-password` | `GIT_SSH_KEY_PASSWORD` | | SSH key passphrase |
 | `--git-ssh-known-hosts` | `GIT_SSH_KNOWN_HOSTS` | `~/.ssh/known_hosts` | Path to known_hosts file for SSH host key verification; required when using SSH auth. Defaults to the system known_hosts locations. Omit to allow the default search, or set explicitly to a specific file. |
+| `--git-disable-p256` | `GIT_DISABLE_P256` | `false` | Never use NIST P-256 when talking to the git remote (e.g. GitHub). Over `https://`, drops the P-256 TLS groups even under `--tls-key-exchange=compat`. Over SSH with `--git-ssh-key`, drops `ecdh-sha2-nistp256` key exchange and P-256 host key algorithms, and refuses a P-256 client key. The remote's host key in known_hosts must then be ed25519, RSA or P-384. Not applied to SSH-agent auth (a warning is logged). See [Git access](setup/git-access.md#disabling-p-256). |
 | `--nomad-addr` | `NOMAD_ADDR` | `http://127.0.0.1:4646` | Nomad API address |
 | `--nomad-token` | `NOMAD_TOKEN` | | Nomad ACL token (static SecretID). For manual running and testing. Does not refresh; under Nomad use workload identity. See [Nomad access](setup/nomad-access.md). |
 | `--nomad-token-file` | `NOMAD_TOKEN_FILE` | | Path to a file holding a Nomad ACL token **SecretID** (not a WI JWT), re-read periodically so a rotating token stays current. Takes precedence over `--nomad-token`. See [Nomad access](setup/nomad-access.md). |
