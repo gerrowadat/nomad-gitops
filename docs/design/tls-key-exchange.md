@@ -38,7 +38,15 @@ clients. Three modes:
   own CA bundle or client certificate, so the policy carries over.
 - **Metric.** `nomad_gitops_tls_handshakes_total{target,version,group,hybrid}`
   records what each handshake negotiated, so an operator can see which peers
-  still fall back to classical before moving to `hybrid-only`.
+  still fall back to classical before moving to `hybrid-only`. It is
+  recorded from `tls.Config.VerifyConnection`, i.e. once the server
+  certificate has verified, not once the handshake has finished. Both
+  alternatives were ruled out: `httptrace.TLSHandshakeDone` needs a
+  RoundTripper wrapper, and nomadapi and go-git both type-assert
+  `*http.Transport`; a custom `DialTLSContext` is skipped by net/http
+  whenever a proxy is in use. The gap (a failure after certificate
+  verification, such as a rejected client certificate) is rare and shows up
+  in the existing Nomad and git error counters.
 
 ## Decisions
 

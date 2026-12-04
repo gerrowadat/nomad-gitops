@@ -51,11 +51,20 @@ func TestNomadHTTPClient_EmptyModeIsDefault(t *testing.T) {
 }
 
 func TestNomadHTTPClient_UnixSocketLeftToNomadAPI(t *testing.T) {
-	nc := nomadapi.DefaultConfig()
-	nc.Address = "unix:///var/run/nomad.sock"
-	hc, err := nomadHTTPClient(&config.Config{}, nc, prometheus.NewRegistry())
-	if err != nil || hc != nil {
-		t.Fatalf("got %v, %v; want nil client for a unix socket", hc, err)
+	// nomadapi recognises a unix socket by parsed scheme, so every form with
+	// scheme "unix" must be left to it; a supplied HttpClient would bypass its
+	// socket dialer.
+	for _, addr := range []string{
+		"unix:///var/run/nomad.sock",
+		"unix:/var/run/nomad.sock",
+		"UNIX:///var/run/nomad.sock",
+	} {
+		nc := nomadapi.DefaultConfig()
+		nc.Address = addr
+		hc, err := nomadHTTPClient(&config.Config{}, nc, prometheus.NewRegistry())
+		if err != nil || hc != nil {
+			t.Errorf("%s: got %v, %v; want nil client for a unix socket", addr, hc, err)
+		}
 	}
 }
 

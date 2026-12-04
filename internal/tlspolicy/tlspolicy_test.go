@@ -246,3 +246,19 @@ func TestWithoutP256(t *testing.T) {
 		t.Error("WithoutP256 modified its input")
 	}
 }
+
+// The counter is taken at certificate verification, before the handshake
+// finishes, so a failure after that point is still counted. This pins the
+// documented behaviour (docs/monitoring.md).
+func TestHandshake_FailureAfterVerificationIsCounted(t *testing.T) {
+	counter, err := handshake(t, Default, func(c *tls.Config) {
+		c.MaxVersion = tls.VersionTLS12
+		c.ClientAuth = tls.RequireAnyClientCert
+	})
+	if err == nil {
+		t.Fatal("server requiring a client certificate accepted a client without one")
+	}
+	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.2", "unknown", "false")); got != 1 {
+		t.Errorf("count = %v, want 1 (counted at verification, before the failure)", got)
+	}
+}

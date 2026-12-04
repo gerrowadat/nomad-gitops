@@ -15,11 +15,15 @@ import (
 	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
 )
 
-// restoreHTTPS puts go-git's https transport back after a test replaces it.
+// restoreHTTPS puts go-git's http and https transports back after a test
+// replaces them.
 func restoreHTTPS(t *testing.T) {
 	t.Helper()
-	prev := gitclient.Protocols["https"]
-	t.Cleanup(func() { gitclient.InstallProtocol("https", prev) })
+	prevHTTPS, prevHTTP := gitclient.Protocols["https"], gitclient.Protocols["http"]
+	t.Cleanup(func() {
+		gitclient.InstallProtocol("https", prevHTTPS)
+		gitclient.InstallProtocol("http", prevHTTP)
+	})
 }
 
 // httpsClient digs the *http.Client out of go-git's installed https
@@ -27,7 +31,12 @@ func restoreHTTPS(t *testing.T) {
 // unexported field; the test fails loudly if go-git's layout changes.
 func httpsClient(t *testing.T) *http.Client {
 	t.Helper()
-	v := reflect.ValueOf(gitclient.Protocols["https"]).Elem().FieldByName("client")
+	return protocolClient(t, "https")
+}
+
+func protocolClient(t *testing.T, scheme string) *http.Client {
+	t.Helper()
+	v := reflect.ValueOf(gitclient.Protocols[scheme]).Elem().FieldByName("client")
 	if !v.IsValid() {
 		t.Fatal("go-git https transport has no client field; update this test")
 	}
@@ -102,5 +111,37 @@ func TestHTTPSTransport_DisableP256OverridesCompat(t *testing.T) {
 	want, _ := tlspolicy.Groups(tlspolicy.Compat)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("without the flag, compat groups = %v, want %v", got, want)
+	}
+}
+
+// go-git follows an http:// to https:// redirect with the client the request
+// started on, so the "http" entry must carry the policy too.
+func TestHTTPTransport_RedirectToHTTPSUsesPolicy(t *testing.T) {
+	restoreHTTPS(t)
+	tlsSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	tlsSrv.TLS = &tls.Config{}
+	tlsSrv.StartTLS()
+	t.Cleanup(tlsSrv.Close)
+	plain := httptest.NewServer(http.RedirectHandler(tlsSrv.URL, http.StatusFound))
+	t.Cleanup(plain.Close)
+
+	reg := prometheus.NewRegistry()
+	NewWithRegistry(&config.Config{}, nil, reg)
+	if gitclient.Protocols["http"] != gitclient.Protocols["https"] {
+		t.Fatal("http and https use different go-git clients")
+	}
+	hc := protocolClient(t, "http")
+	tr := hc.Transport.(*http.Transport)
+	tr.TLSClientConfig.RootCAs = tlsSrv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	t.Cleanup(tr.CloseIdleConnections)
+
+	resp, err := hc.Get(plain.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	c := tlspolicy.HandshakeCounter(reg)
+	if got := testutil.ToFloat64(c.WithLabelValues("git", "TLS 1.3", "X25519MLKEM768", "true")); got != 1 {
+		t.Errorf("hybrid handshakes after redirect = %v, want 1", got)
 	}
 }

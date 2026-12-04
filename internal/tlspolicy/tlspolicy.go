@@ -110,7 +110,7 @@ func IsHybrid(id tls.CurveID) bool {
 }
 
 // ClientConfig returns a *tls.Config for mode m. When handshakes is non-nil,
-// each completed handshake is counted in it under the given target label, so
+// each handshake that passes server certificate verification is counted in it under the given target label, so
 // operators can see which group was actually negotiated.
 func ClientConfig(m Mode, target string, handshakes *prometheus.CounterVec) (*tls.Config, error) {
 	groups, err := Groups(m)
@@ -134,9 +134,18 @@ func ClientConfig(m Mode, target string, handshakes *prometheus.CounterVec) (*tl
 	return cfg, nil
 }
 
-// observe records one handshake. In a TLS 1.2 full handshake the group is not
-// yet known when VerifyConnection runs (the certificate is checked before the
-// key exchange), so it is recorded as "unknown"; TLS 1.2 has no hybrid groups.
+// observe records one handshake at the point VerifyConnection runs: after the
+// server certificate has verified, but before the handshake has finished. A
+// handshake that fails after that point (for example the server rejecting a
+// missing client certificate) is still counted; the failure shows up in the
+// caller's own error metrics. Counting only finished handshakes would need
+// httptrace.TLSHandshakeDone on every request (a RoundTripper wrapper, which
+// nomadapi and go-git both refuse: they type-assert *http.Transport) or a
+// custom DialTLSContext (which net/http skips when a proxy is in use).
+//
+// In a TLS 1.2 full handshake the group is not yet known when
+// VerifyConnection runs (the certificate is checked before the key
+// exchange), so it is recorded as "unknown"; TLS 1.2 has no hybrid groups.
 func observe(handshakes *prometheus.CounterVec, target string, cs tls.ConnectionState) {
 	group := "unknown"
 	if cs.CurveID != 0 {
@@ -170,7 +179,7 @@ func Transport(m Mode, target string, handshakes *prometheus.CounterVec) (*http.
 func HandshakeCounter(reg prometheus.Registerer) *prometheus.CounterVec {
 	c := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nomad_gitops_tls_handshakes_total",
-		Help: "Completed outbound TLS handshakes, by target (nomad, git), TLS version, negotiated key exchange group, and whether that group is a hybrid post-quantum one.",
+		Help: "Outbound TLS handshakes that passed server certificate verification (counted then, so a handshake that fails afterwards is included), by target (nomad, git), TLS version, negotiated key exchange group, and whether that group is a hybrid post-quantum one.",
 	}, []string{"target", "version", "group", "hybrid"})
 	if err := reg.Register(c); err != nil {
 		var are prometheus.AlreadyRegisteredError

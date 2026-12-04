@@ -80,7 +80,10 @@ func NewWithRegistry(cfg *config.Config, onChange func(commit string), reg prome
 
 // installHTTPSTransport makes go-git's https:// transport follow
 // --tls-key-exchange. go-git has no per-clone transport option, only the
-// process-wide protocol table, so this replaces the "https" entry. go-git
+// process-wide protocol table, so this replaces the "https" entry. The "http"
+// entry gets the same client: go-git follows an http:// to https:// redirect
+// with the client it started on, so leaving "http" on the default would let
+// that TLS connection bypass the policy. go-git
 // clones this transport when an endpoint needs its own TLS settings (a CA
 // bundle, a client certificate), so the key-exchange policy carries over to
 // those too. The mode was validated by config.LoadFromArgs; an invalid one
@@ -94,7 +97,9 @@ func installHTTPSTransport(cfg *config.Config, reg prometheus.Registerer) {
 			if cfg.GitDisableP256 {
 				tr.TLSClientConfig.CurvePreferences = tlspolicy.WithoutP256(tr.TLSClientConfig.CurvePreferences)
 			}
-			gitclient.InstallProtocol("https", githttp.NewClient(&http.Client{Transport: tr}))
+			c := githttp.NewClient(&http.Client{Transport: tr})
+			gitclient.InstallProtocol("https", c)
+			gitclient.InstallProtocol("http", c)
 			return
 		}
 	}
