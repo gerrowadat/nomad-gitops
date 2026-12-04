@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"net"
 	"os"
@@ -60,6 +61,9 @@ func TestIsSSHURL(t *testing.T) {
 		"ssh://git@github.com/o/r.git":   true,
 		"https://github.com/o/r.git":     false,
 		"https://user@github.com/o/r.gt": false,
+		"git.example:org/jobs.git":       true,
+		"/srv/git/jobs.git":              false,
+		"file:///srv/git/jobs.git":       false,
 	} {
 		if got := isSSHURL(u); got != want {
 			t.Errorf("isSSHURL(%q) = %v, want %v", u, got, want)
@@ -176,7 +180,7 @@ func TestBuildAuth_DisableP256AcceptsP384ClientKey(t *testing.T) {
 
 // sshHandshake runs a client handshake using the auth's ClientConfig against
 // an in-process server restricted to kex, and returns the client error.
-func sshHandshake(t *testing.T, cfg *config.Config, hostSigner ssh.Signer, kex []string) error {
+func sshHandshake(t *testing.T, cfg *config.Config, hostSigner ssh.Signer, kex []string, extraHostKeys ...ssh.Signer) error {
 	t.Helper()
 	w := &Watcher{cfg: cfg}
 	auth, err := w.buildAuth()
@@ -193,6 +197,9 @@ func sshHandshake(t *testing.T, cfg *config.Config, hostSigner ssh.Signer, kex [
 		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil },
 	}
 	srvCfg.AddHostKey(hostSigner)
+	for _, k := range extraHostKeys {
+		srvCfg.AddHostKey(k)
+	}
 
 	// A real loopback socket rather than net.Pipe: both ends send their
 	// version banner at once, which deadlocks on an unbuffered pipe.
@@ -237,5 +244,57 @@ func TestSSHHandshake_DisableP256(t *testing.T) {
 	cfg.GitDisableP256 = false
 	if err := sshHandshake(t, cfg, hostSigner, []string{ssh.KeyExchangeECDHP256}); err != nil {
 		t.Errorf("without the flag a P-256-only server should still work: %v", err)
+	}
+}
+
+func signerFor(t *testing.T, k crypto.Signer) ssh.Signer {
+	t.Helper()
+	s, err := ssh.NewSignerFromSigner(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A server offering several host keys (as GitHub does: RSA, ECDSA P-256,
+// ed25519) must be verified against whichever of them known_hosts trusts.
+// The host key algorithm list has to follow known_hosts, not x/crypto's
+// supported order, which prefers RSA over P-384 and ed25519.
+func TestSSHHandshake_DisableP256PicksTrustedHostKey(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaHost := signerFor(t, rsaKey)
+	p256Host := signerFor(t, newECDSA(t, elliptic.P256()))
+	p384Host := signerFor(t, newECDSA(t, elliptic.P384()))
+	_, edHost := newEd25519(t)
+	clientKey, _ := newEd25519(t)
+
+	for name, trusted := range map[string]ssh.Signer{"ed25519": edHost, "p384": p384Host} {
+		t.Run(name, func(t *testing.T) {
+			cfg := sshFixture(t, clientKey, trusted.PublicKey(), true)
+			// The trusted key is offered alongside RSA and P-256 ones.
+			err := sshHandshake(t, cfg, rsaHost, []string{ssh.KeyExchangeMLKEM768X25519}, p256Host, trusted)
+			if err != nil {
+				t.Fatalf("handshake with %s trusted in known_hosts failed: %v", name, err)
+			}
+		})
+	}
+}
+
+// known_hosts holding only P-256 keys for the remote is reported clearly
+// rather than surfacing as an opaque key mismatch.
+func TestNoP256Auth_OnlyP256HostKeyTrusted(t *testing.T) {
+	clientKey, _ := newEd25519(t)
+	p256Host := signerFor(t, newECDSA(t, elliptic.P256()))
+	w := &Watcher{cfg: sshFixture(t, clientKey, p256Host.PublicKey(), true)}
+	auth, err := w.buildAuth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = auth.(gitssh.AuthMethod).ClientConfig()
+	if err == nil || !strings.Contains(err.Error(), "only has P-256 host keys") {
+		t.Fatalf("want a P-256-only known_hosts error, got %v", err)
 	}
 }

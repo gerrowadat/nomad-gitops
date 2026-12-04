@@ -69,7 +69,11 @@ otherwise) no longer needs it, without waiting on a release.
   use ed25519.
 - **Host keys.** Because ECDSA P-256 host keys are no longer accepted, the
   known_hosts entry for the remote must be one of its other keys. For GitHub
-  that is the `ssh-ed25519` line from `ssh-keyscan github.com`.
+  that is the `ssh-ed25519` line from `ssh-keyscan github.com`. nomad-gitops
+  asks the server only for the key types known_hosts has for that host, so a
+  server offering several keys (GitHub offers RSA, ECDSA and ed25519) presents
+  the one you trust. If known_hosts has only P-256 keys for the remote, the
+  fetch fails with an error saying so.
 - **SSH agent.** Without `--git-ssh-key`, go-git builds the SSH client config
   itself and the restriction cannot be applied; a warning is logged.
 

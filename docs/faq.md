@@ -228,8 +228,8 @@ an endpoint supports, `openssl s_client -connect host:443 -groups X25519MLKEM768
 ## `--git-disable-p256` and SSH fails with a host key error
 
 With `--git-disable-p256`, ECDSA P-256 host keys are not accepted. If
-known_hosts only has the remote's `ecdsa-sha2-nistp256` entry, verification
-fails. Add its ed25519 key (`ssh-keyscan -t ed25519 github.com`). A P-256
+known_hosts only has the remote's `ecdsa-sha2-nistp256` entry, the fetch fails
+with `known_hosts only has P-256 host keys`. Add its ed25519 key (`ssh-keyscan -t ed25519 github.com`). A P-256
 `--git-ssh-key` is also refused at startup. See
 [Git access](setup/git-access.md#disabling-p-256).
 

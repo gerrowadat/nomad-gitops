@@ -428,7 +428,7 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 			return nil, err
 		}
 		if w.cfg.GitDisableP256 {
-			return newNoP256SSHAuth(auth)
+			return newNoP256SSHAuth(auth, w.cfg.GitSSHKnownHostsFile, w.cfg.RepoURL)
 		}
 		return auth, nil
 	}
