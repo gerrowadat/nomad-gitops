@@ -54,7 +54,7 @@ func New(cfg *config.Config, onChange func(commit string)) *Watcher {
 // Use this in tests to avoid duplicate-registration panics.
 func NewWithRegistry(cfg *config.Config, onChange func(commit string), reg prometheus.Registerer) *Watcher {
 	f := promauto.With(reg)
-	installHTTPSTransport(cfg, reg)
+	installHTTPSTransport(cfg)
 	return &Watcher{
 		cfg:       cfg,
 		triggerCh: make(chan struct{}, 1),
@@ -88,11 +88,11 @@ func NewWithRegistry(cfg *config.Config, onChange func(commit string), reg prome
 // bundle, a client certificate), so the key-exchange policy carries over to
 // those too. The mode was validated by config.LoadFromArgs; an invalid one
 // here (a hand-built Config) leaves go-git's default in place and logs it.
-func installHTTPSTransport(cfg *config.Config, reg prometheus.Registerer) {
+func installHTTPSTransport(cfg *config.Config) {
 	mode, err := tlspolicy.ParseMode(cfg.TLSKeyExchange)
 	if err == nil {
 		var tr *http.Transport
-		tr, err = tlspolicy.Transport(mode, "git", tlspolicy.HandshakeCounter(reg))
+		tr, err = tlspolicy.Transport(mode)
 		if err == nil {
 			if cfg.GitDisableP256 {
 				tr.TLSClientConfig.CurvePreferences = tlspolicy.WithoutP256(tr.TLSClientConfig.CurvePreferences)

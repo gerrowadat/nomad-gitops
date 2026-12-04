@@ -611,7 +611,7 @@ func newDifferBase(jobs NomadJobsClient, cfg *config.Config, reg prometheus.Regi
 // socket address (any URL whose scheme is "unix", including the unix:/path
 // form), which has no TLS: nomadapi then builds its own socket client. An
 // unparseable address is also left to nomadapi, which reports it.
-func nomadHTTPClient(cfg *config.Config, nomadCfg *nomadapi.Config, reg prometheus.Registerer) (*http.Client, error) {
+func nomadHTTPClient(cfg *config.Config, nomadCfg *nomadapi.Config) (*http.Client, error) {
 	if u, err := url.Parse(nomadCfg.Address); err != nil || u.Scheme == "unix" {
 		return nil, nil
 	}
@@ -619,7 +619,7 @@ func nomadHTTPClient(cfg *config.Config, nomadCfg *nomadapi.Config, reg promethe
 	if err != nil {
 		return nil, err
 	}
-	tr, err := tlspolicy.Transport(mode, "nomad", tlspolicy.HandshakeCounter(reg))
+	tr, err := tlspolicy.Transport(mode)
 	if err != nil {
 		return nil, err
 	}
@@ -661,7 +661,7 @@ func NewDifferWithRegistry(cfg *config.Config, reg prometheus.Registerer) (*Diff
 	// resolution and overrides whatever DefaultConfig read from NOMAD_TOKEN.
 	nomadCfg.SecretID = token
 
-	httpClient, err := nomadHTTPClient(cfg, nomadCfg, reg)
+	httpClient, err := nomadHTTPClient(cfg, nomadCfg)
 	if err != nil {
 		return nil, err
 	}

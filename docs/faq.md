@@ -220,9 +220,10 @@ Since the `--tls-key-exchange` flag was added, outbound TLS offers hybrid
 post-quantum groups plus classical `X25519` and `P-384`, and no longer offers
 P-256. A server (or a TLS-terminating proxy in front of it) that only supports
 P-256 for key exchange cannot complete a handshake. Enable `X25519` or `P-384`
-on that endpoint, or set `--tls-key-exchange=compat` while you do. The
-`nomad_gitops_tls_handshakes_total` metric shows which group each target
-negotiates. See [TLS key exchange](design/tls-key-exchange.md).
+on that endpoint, or set `--tls-key-exchange=compat` while you do. To see what
+an endpoint supports, `openssl s_client -connect host:443 -groups X25519MLKEM768`
+(OpenSSL 3.5+) succeeds only if it speaks the hybrid group. See
+[TLS key exchange](design/tls-key-exchange.md).
 
 ## `--git-disable-p256` and SSH fails with a host key error
 

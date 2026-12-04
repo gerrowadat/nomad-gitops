@@ -153,12 +153,6 @@ These counters are only non-zero when `--max-git-staleness` or
 | `nomad_gitops_git_staleness_refreshes_total` | Counter | — | Git fetches triggered because `time() - nomad_gitops_git_last_update_timestamp_seconds` exceeded `--max-git-staleness`. A rising count means the normal polling or webhook path is not keeping the repo current. |
 | `nomad_gitops_staleness_checks_total` | Counter | — | Nomad diff checks triggered because `time() - nomad_gitops_last_check_timestamp_seconds` exceeded `--max-nomad-staleness`. A rising count means the normal diff loop is falling behind. |
 
-### Outbound TLS
-
-| Metric | Type | Labels | What it tells you |
-|--------|------|--------|-------------------|
-| `nomad_gitops_tls_handshakes_total` | Counter | `target` (`nomad`, `git`), `version`, `group`, `hybrid` | Outbound TLS handshakes that passed server certificate verification, and the key-exchange group each negotiated under `--tls-key-exchange`. `hybrid="false"` means the peer did not support a hybrid post-quantum group and the connection fell back to classical `X25519` or `P-384`. In a TLS 1.2 handshake the group is not known when it is counted, so `group` is `unknown`; TLS 1.2 has no hybrid groups. The count is taken at certificate verification, so a handshake that fails after it (for example the server rejecting a missing client certificate) is still counted. A handshake that fails earlier (for example a P-256-only peer under the default mode) is not counted; it shows up as `nomad_gitops_api_errors_total` or `nomad_gitops_git_fetch_errors_total`. `sum by (target) (rate(nomad_gitops_tls_handshakes_total{hybrid="false"}[1h]))` finds peers that still need upgrading before `hybrid-only` is safe. |
-
 ### Service info
 
 | Metric | Type | Labels | What it tells you |

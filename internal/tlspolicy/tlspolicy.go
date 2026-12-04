@@ -12,12 +12,9 @@ package tlspolicy
 
 import (
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
-
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 // Mode names a key-exchange policy. The values are what --tls-key-exchange
@@ -109,10 +106,8 @@ func IsHybrid(id tls.CurveID) bool {
 	return false
 }
 
-// ClientConfig returns a *tls.Config for mode m. When handshakes is non-nil,
-// each handshake that passes server certificate verification is counted in it under the given target label, so
-// operators can see which group was actually negotiated.
-func ClientConfig(m Mode, target string, handshakes *prometheus.CounterVec) (*tls.Config, error) {
+// ClientConfig returns a *tls.Config for mode m.
+func ClientConfig(m Mode) (*tls.Config, error) {
 	groups, err := Groups(m)
 	if err != nil {
 		return nil, err
@@ -125,43 +120,13 @@ func ClientConfig(m Mode, target string, handshakes *prometheus.CounterVec) (*tl
 		// Hybrid groups exist only in TLS 1.3.
 		cfg.MinVersion = tls.VersionTLS13
 	}
-	if handshakes != nil {
-		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-			observe(handshakes, target, cs)
-			return nil
-		}
-	}
 	return cfg, nil
-}
-
-// observe records one handshake at the point VerifyConnection runs: after the
-// server certificate has verified, but before the handshake has finished. A
-// handshake that fails after that point (for example the server rejecting a
-// missing client certificate) is still counted; the failure shows up in the
-// caller's own error metrics. Counting only finished handshakes would need
-// httptrace.TLSHandshakeDone on every request (a RoundTripper wrapper, which
-// nomadapi and go-git both refuse: they type-assert *http.Transport) or a
-// custom DialTLSContext (which net/http skips when a proxy is in use).
-//
-// In a TLS 1.2 full handshake the group is not yet known when
-// VerifyConnection runs (the certificate is checked before the key
-// exchange), so it is recorded as "unknown"; TLS 1.2 has no hybrid groups.
-func observe(handshakes *prometheus.CounterVec, target string, cs tls.ConnectionState) {
-	group := "unknown"
-	if cs.CurveID != 0 {
-		group = cs.CurveID.String()
-	}
-	hybrid := "false"
-	if IsHybrid(cs.CurveID) {
-		hybrid = "true"
-	}
-	handshakes.WithLabelValues(target, tls.VersionName(cs.Version), group, hybrid).Inc()
 }
 
 // Transport returns a clone of http.DefaultTransport (so proxy settings from
 // the environment still apply) whose TLS client config follows mode m.
-func Transport(m Mode, target string, handshakes *prometheus.CounterVec) (*http.Transport, error) {
-	cfg, err := ClientConfig(m, target, handshakes)
+func Transport(m Mode) (*http.Transport, error) {
+	cfg, err := ClientConfig(m)
 	if err != nil {
 		return nil, err
 	}
@@ -169,26 +134,4 @@ func Transport(m Mode, target string, handshakes *prometheus.CounterVec) (*http.
 	tr.TLSClientConfig = cfg
 	tr.TLSHandshakeTimeout = 10 * time.Second
 	return tr, nil
-}
-
-// HandshakeCounter returns the nomad_gitops_tls_handshakes_total counter
-// registered in reg, registering it on first use. Both the Nomad client and
-// the git watcher record into it, and they are constructed independently, so
-// a second call against the same registry returns the existing collector
-// instead of panicking.
-func HandshakeCounter(reg prometheus.Registerer) *prometheus.CounterVec {
-	c := prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "nomad_gitops_tls_handshakes_total",
-		Help: "Outbound TLS handshakes that passed server certificate verification (counted then, so a handshake that fails afterwards is included), by target (nomad, git), TLS version, negotiated key exchange group, and whether that group is a hybrid post-quantum one.",
-	}, []string{"target", "version", "group", "hybrid"})
-	if err := reg.Register(c); err != nil {
-		var are prometheus.AlreadyRegisteredError
-		if errors.As(err, &are) {
-			if existing, ok := are.ExistingCollector.(*prometheus.CounterVec); ok {
-				return existing
-			}
-		}
-		panic(err)
-	}
-	return c
 }

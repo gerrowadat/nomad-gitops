@@ -6,9 +6,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
-
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestParseMode(t *testing.T) {
@@ -89,30 +86,18 @@ func TestClientConfigMinVersion(t *testing.T) {
 		Compat:          tls.VersionTLS12,
 		HybridOnly:      tls.VersionTLS13,
 	} {
-		cfg, err := ClientConfig(mode, "x", nil)
+		cfg, err := ClientConfig(mode)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if cfg.MinVersion != want {
 			t.Errorf("%s: MinVersion = %x, want %x", mode, cfg.MinVersion, want)
 		}
-		if cfg.VerifyConnection != nil {
-			t.Errorf("%s: VerifyConnection set without a counter", mode)
-		}
-	}
-}
-
-func TestHandshakeCounterReusesRegistration(t *testing.T) {
-	reg := prometheus.NewRegistry()
-	a := HandshakeCounter(reg)
-	b := HandshakeCounter(reg)
-	if a != b {
-		t.Fatal("second HandshakeCounter call returned a different collector")
 	}
 }
 
 func TestTransportKeepsProxyFromEnvironment(t *testing.T) {
-	tr, err := Transport(Default, "x", nil)
+	tr, err := Transport(Default)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,8 +119,9 @@ func mustGroups(t *testing.T, m Mode) []tls.CurveID {
 }
 
 // handshake runs one HTTPS request from a client in mode against a TLS server
-// configured by serverCfg, and returns the counter and the request error.
-func handshake(t *testing.T, mode Mode, serverCfg func(*tls.Config)) (*prometheus.CounterVec, error) {
+// configured by serverCfg, and returns the negotiated connection state (nil on
+// error) and the request error.
+func handshake(t *testing.T, mode Mode, serverCfg func(*tls.Config)) (*tls.ConnectionState, error) {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	srv.TLS = &tls.Config{}
@@ -143,9 +129,7 @@ func handshake(t *testing.T, mode Mode, serverCfg func(*tls.Config)) (*prometheu
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
-	reg := prometheus.NewRegistry()
-	counter := HandshakeCounter(reg)
-	tr, err := Transport(mode, "test", counter)
+	tr, err := Transport(mode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,32 +138,37 @@ func handshake(t *testing.T, mode Mode, serverCfg func(*tls.Config)) (*prometheu
 	t.Cleanup(tr.CloseIdleConnections)
 
 	resp, err := (&http.Client{Transport: tr}).Get(srv.URL)
-	if err == nil {
-		resp.Body.Close()
+	if err != nil {
+		return nil, err
 	}
-	return counter, err
+	resp.Body.Close()
+	return resp.TLS, nil
+}
+
+func assertNegotiated(t *testing.T, cs *tls.ConnectionState, version uint16, group tls.CurveID) {
+	t.Helper()
+	if cs.Version != version || cs.CurveID != group {
+		t.Errorf("negotiated %s / %v, want %s / %v",
+			tls.VersionName(cs.Version), cs.CurveID, tls.VersionName(version), group)
+	}
 }
 
 func TestHandshake_DefaultNegotiatesHybrid(t *testing.T) {
-	counter, err := handshake(t, Default, func(*tls.Config) {})
+	cs, err := handshake(t, Default, func(*tls.Config) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.3", "X25519MLKEM768", "true")); got != 1 {
-		t.Errorf("hybrid handshake count = %v, want 1", got)
-	}
+	assertNegotiated(t, cs, tls.VersionTLS13, tls.X25519MLKEM768)
 }
 
 func TestHandshake_DefaultFallsBackToClassical(t *testing.T) {
-	counter, err := handshake(t, Default, func(c *tls.Config) {
+	cs, err := handshake(t, Default, func(c *tls.Config) {
 		c.CurvePreferences = []tls.CurveID{tls.CurveP384}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.3", "CurveP384", "false")); got != 1 {
-		t.Errorf("classical handshake count = %v, want 1", got)
-	}
+	assertNegotiated(t, cs, tls.VersionTLS13, tls.CurveP384)
 }
 
 func TestHandshake_DefaultRefusesP256OnlyPeer(t *testing.T) {
@@ -192,15 +181,13 @@ func TestHandshake_DefaultRefusesP256OnlyPeer(t *testing.T) {
 }
 
 func TestHandshake_CompatAcceptsP256OnlyPeer(t *testing.T) {
-	counter, err := handshake(t, Compat, func(c *tls.Config) {
+	cs, err := handshake(t, Compat, func(c *tls.Config) {
 		c.CurvePreferences = []tls.CurveID{tls.CurveP256}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.3", "CurveP256", "false")); got != 1 {
-		t.Errorf("P-256 handshake count = %v, want 1", got)
-	}
+	assertNegotiated(t, cs, tls.VersionTLS13, tls.CurveP256)
 }
 
 func TestHandshake_HybridOnlyRefusesClassicalPeer(t *testing.T) {
@@ -221,15 +208,15 @@ func TestHandshake_HybridOnlyRefusesTLS12(t *testing.T) {
 	}
 }
 
-func TestHandshake_TLS12RecordedAsUnknownGroup(t *testing.T) {
-	counter, err := handshake(t, Default, func(c *tls.Config) {
+func TestHandshake_DefaultAcceptsTLS12(t *testing.T) {
+	cs, err := handshake(t, Default, func(c *tls.Config) {
 		c.MaxVersion = tls.VersionTLS12
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.2", "unknown", "false")); got != 1 {
-		t.Errorf("TLS 1.2 handshake count = %v, want 1", got)
+	if cs.Version != tls.VersionTLS12 || IsHybrid(cs.CurveID) || cs.CurveID == tls.CurveP256 {
+		t.Errorf("negotiated %s / %v, want TLS 1.2 with a non-P-256 classical group", tls.VersionName(cs.Version), cs.CurveID)
 	}
 }
 
@@ -244,21 +231,5 @@ func TestWithoutP256(t *testing.T) {
 	}
 	if !hasP256(compat) {
 		t.Error("WithoutP256 modified its input")
-	}
-}
-
-// The counter is taken at certificate verification, before the handshake
-// finishes, so a failure after that point is still counted. This pins the
-// documented behaviour (docs/monitoring.md).
-func TestHandshake_FailureAfterVerificationIsCounted(t *testing.T) {
-	counter, err := handshake(t, Default, func(c *tls.Config) {
-		c.MaxVersion = tls.VersionTLS12
-		c.ClientAuth = tls.RequireAnyClientCert
-	})
-	if err == nil {
-		t.Fatal("server requiring a client certificate accepted a client without one")
-	}
-	if got := testutil.ToFloat64(counter.WithLabelValues("test", "TLS 1.2", "unknown", "false")); got != 1 {
-		t.Errorf("count = %v, want 1 (counted at verification, before the failure)", got)
 	}
 }

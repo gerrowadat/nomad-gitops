@@ -9,7 +9,6 @@ import (
 
 	gitclient "github.com/go-git/go-git/v5/plumbing/transport/client"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/gerrowadat/nomad-gitops/internal/config"
 	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
@@ -46,8 +45,7 @@ func protocolClient(t *testing.T, scheme string) *http.Client {
 func TestNewWithRegistry_InstallsHTTPSTransport(t *testing.T) {
 	restoreHTTPS(t)
 	before := gitclient.Protocols["https"]
-	reg := prometheus.NewRegistry()
-	NewWithRegistry(&config.Config{TLSKeyExchange: "hybrid-only"}, nil, reg)
+	NewWithRegistry(&config.Config{TLSKeyExchange: "hybrid-only"}, nil, prometheus.NewRegistry())
 	if gitclient.Protocols["https"] == before {
 		t.Fatal("https transport was not replaced")
 	}
@@ -70,8 +68,7 @@ func TestNewWithRegistry_InvalidModeKeepsExistingTransport(t *testing.T) {
 	}
 }
 
-// The installed transport negotiates a hybrid group and records it under
-// target="git".
+// The installed transport negotiates a hybrid group.
 func TestHTTPSTransport_NegotiatesHybrid(t *testing.T) {
 	restoreHTTPS(t)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -79,8 +76,7 @@ func TestHTTPSTransport_NegotiatesHybrid(t *testing.T) {
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
-	reg := prometheus.NewRegistry()
-	NewWithRegistry(&config.Config{}, nil, reg)
+	NewWithRegistry(&config.Config{}, nil, prometheus.NewRegistry())
 	tr := httpsClient(t).Transport.(*http.Transport)
 	tr.TLSClientConfig.RootCAs = srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	t.Cleanup(tr.CloseIdleConnections)
@@ -90,9 +86,8 @@ func TestHTTPSTransport_NegotiatesHybrid(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	c := tlspolicy.HandshakeCounter(reg)
-	if got := testutil.ToFloat64(c.WithLabelValues("git", "TLS 1.3", "X25519MLKEM768", "true")); got != 1 {
-		t.Errorf("hybrid git handshakes = %v, want 1", got)
+	if resp.TLS == nil || resp.TLS.CurveID != tls.X25519MLKEM768 {
+		t.Errorf("git over https: negotiated %v, want X25519MLKEM768", resp.TLS)
 	}
 }
 
@@ -125,8 +120,7 @@ func TestHTTPTransport_RedirectToHTTPSUsesPolicy(t *testing.T) {
 	plain := httptest.NewServer(http.RedirectHandler(tlsSrv.URL, http.StatusFound))
 	t.Cleanup(plain.Close)
 
-	reg := prometheus.NewRegistry()
-	NewWithRegistry(&config.Config{}, nil, reg)
+	NewWithRegistry(&config.Config{}, nil, prometheus.NewRegistry())
 	if gitclient.Protocols["http"] != gitclient.Protocols["https"] {
 		t.Fatal("http and https use different go-git clients")
 	}
@@ -140,8 +134,7 @@ func TestHTTPTransport_RedirectToHTTPSUsesPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	c := tlspolicy.HandshakeCounter(reg)
-	if got := testutil.ToFloat64(c.WithLabelValues("git", "TLS 1.3", "X25519MLKEM768", "true")); got != 1 {
-		t.Errorf("hybrid handshakes after redirect = %v, want 1", got)
+	if resp.TLS == nil || resp.TLS.CurveID != tls.X25519MLKEM768 {
+		t.Errorf("after http->https redirect: negotiated %v, want X25519MLKEM768", resp.TLS)
 	}
 }

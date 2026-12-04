@@ -31,22 +31,15 @@ clients. Three modes:
   (`NOMAD_CACERT`, `NOMAD_CLIENT_CERT`, `NOMAD_TLS_SERVER_NAME`, ...) when it
   builds the HTTP client itself. nomad-gitops now supplies the client, so it
   calls `nomadapi.ConfigureTLS` itself and keeps nomadapi's HTTP/1-only and
-  10s handshake timeout defaults. `unix://` addresses are left to nomadapi.
+  10s handshake timeout defaults. Any address whose parsed scheme is `unix`
+  (`unix:///path` or `unix:/path`) is left to nomadapi, which detects a socket
+  the same way; supplying a client would bypass its socket dialer.
 - **git over https.** go-git has no per-clone transport option, only the
-  process-wide protocol table, so the watcher installs its own `https`
-  transport there. go-git clones that transport when an endpoint needs its
-  own CA bundle or client certificate, so the policy carries over.
-- **Metric.** `nomad_gitops_tls_handshakes_total{target,version,group,hybrid}`
-  records what each handshake negotiated, so an operator can see which peers
-  still fall back to classical before moving to `hybrid-only`. It is
-  recorded from `tls.Config.VerifyConnection`, i.e. once the server
-  certificate has verified, not once the handshake has finished. Both
-  alternatives were ruled out: `httptrace.TLSHandshakeDone` needs a
-  RoundTripper wrapper, and nomadapi and go-git both type-assert
-  `*http.Transport`; a custom `DialTLSContext` is skipped by net/http
-  whenever a proxy is in use. The gap (a failure after certificate
-  verification, such as a rejected client certificate) is rare and shows up
-  in the existing Nomad and git error counters.
+  process-wide protocol table, so the watcher installs its own client there
+  for both `https` and `http`: go-git follows an `http://` to `https://`
+  redirect with the client it started on, so the `http` entry needs the
+  policy too. go-git clones the transport when an endpoint needs its own CA
+  bundle or client certificate, so the policy carries over.
 
 ## Decisions
 
@@ -70,7 +63,18 @@ about.
 clusters and git servers sit behind proxies or load balancers that do not yet
 speak ML-KEM. Failing closed by default would break those deployments on
 upgrade for no change in what nomad-gitops does. `hybrid-only` is there for
-operators who have checked the metric and want to enforce it.
+operators who have confirmed their endpoints support a hybrid group and want
+to enforce it.
+
+**No handshake metric.** A counter of negotiated groups was tried and dropped
+before release. The only hook that works with both nomadapi and go-git is
+`tls.Config.VerifyConnection`, which runs at server certificate verification,
+before the handshake has finished, so it would also count handshakes that
+fail afterwards. The alternatives do not fit: `httptrace.TLSHandshakeDone`
+needs a RoundTripper wrapper, and both libraries type-assert
+`*http.Transport`; a custom `DialTLSContext` is skipped by net/http whenever a
+proxy is in use. Failed handshakes still show up in
+`nomad_gitops_api_errors_total` and `nomad_gitops_git_fetch_errors_total`.
 
 **Pure `MLKEM1024` is not offered.** The modes are about hybrid key exchange:
 if ML-KEM turns out to be weak, the classical half still holds.

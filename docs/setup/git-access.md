@@ -73,6 +73,5 @@ otherwise) no longer needs it, without waiting on a release.
 - **SSH agent.** Without `--git-ssh-key`, go-git builds the SSH client config
   itself and the restriction cannot be applied; a warning is logged.
 
-The `nomad_gitops_tls_handshakes_total{target="git"}` metric shows what the
-HTTPS connection negotiated. A refused connection shows up in
-`nomad_gitops_git_fetch_errors_total`.
+A refused connection shows up in `nomad_gitops_git_fetch_errors_total` and in
+the fetch error log.
