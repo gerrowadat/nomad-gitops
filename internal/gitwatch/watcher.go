@@ -428,7 +428,7 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 			return nil, err
 		}
 		if w.cfg.GitDisableP256 {
-			return newNoP256SSHAuth(auth, w.cfg.GitSSHKnownHostsFile, w.cfg.RepoURL)
+			return newNoP256SSHAuth(auth)
 		}
 		return auth, nil
 	}
@@ -451,22 +451,34 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 // be opened, an error is returned. Without the flag go-git's default known_hosts
 // locations (~/..ssh/known_hosts, /etc/ssh/ssh_known_hosts) are tried. If none
 // are found, verification is skipped and a warning is logged.
+//
+// It also sets auth.HostKeyAlgorithms to the key types known_hosts holds for
+// the remote, so the server presents a key known_hosts can verify. Without
+// that, x/crypto/ssh asks for its default order (ECDSA P-256 first), and a
+// server offering several host keys (GitHub offers RSA, P-256 and ed25519)
+// presents one a known_hosts file with only, say, the ed25519 line does not
+// trust: "knownhosts: key mismatch". go-git does this detection itself only
+// when it builds the callback, and nomad-gitops always supplies one.
 func (w *Watcher) setSSHHostKeyCallback(auth *gitssh.PublicKeys) error {
+	var files []string
 	if w.cfg.GitSSHKnownHostsFile != "" {
-		cb, err := gitssh.NewKnownHostsCallback(w.cfg.GitSSHKnownHostsFile)
-		if err != nil {
+		files = []string{w.cfg.GitSSHKnownHostsFile}
+	}
+	db, err := gitssh.NewKnownHostsDb(files...)
+	if err != nil {
+		if w.cfg.GitSSHKnownHostsFile != "" {
 			return fmt.Errorf("loading known_hosts from %s: %w", w.cfg.GitSSHKnownHostsFile, err)
 		}
-		auth.HostKeyCallback = cb
-		return nil
-	}
-	cb, err := gitssh.NewKnownHostsCallback()
-	if err != nil {
 		slog.Warn("SSH host key verification disabled: no known_hosts file found; "+
 			"set --git-ssh-known-hosts / GIT_SSH_KNOWN_HOSTS to enable verification", "err", err)
 		return nil
 	}
-	auth.HostKeyCallback = cb
+	auth.HostKeyCallback = db.HostKeyCallback()
+	if hostWithPort, ok := sshHostWithPort(w.cfg.RepoURL); ok {
+		// Empty when known_hosts has no entry for the host; x/crypto's
+		// defaults then apply and the callback rejects the unknown host.
+		auth.HostKeyAlgorithms = db.HostKeyAlgorithms(hostWithPort)
+	}
 	return nil
 }
 

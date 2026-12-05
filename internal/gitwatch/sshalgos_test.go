@@ -298,3 +298,75 @@ func TestNoP256Auth_OnlyP256HostKeyTrusted(t *testing.T) {
 		t.Fatalf("want a P-256-only known_hosts error, got %v", err)
 	}
 }
+
+// Without --git-disable-p256 the host key algorithms must also follow
+// known_hosts. x/crypto's default order asks for ECDSA P-256 first, so a
+// server offering P-256 and ed25519 keys (as GitHub does) used to present the
+// P-256 one and fail against a known_hosts holding only the ed25519 line.
+func TestSSHHandshake_PicksTrustedHostKeyWithoutFlag(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaHost := signerFor(t, rsaKey)
+	p256Host := signerFor(t, newECDSA(t, elliptic.P256()))
+	p384Host := signerFor(t, newECDSA(t, elliptic.P384()))
+	_, edHost := newEd25519(t)
+	clientKey, _ := newEd25519(t)
+
+	for name, trusted := range map[string]ssh.Signer{"ed25519": edHost, "p384": p384Host, "rsa": rsaHost, "p256": p256Host} {
+		t.Run(name, func(t *testing.T) {
+			cfg := sshFixture(t, clientKey, trusted.PublicKey(), false)
+			err := sshHandshake(t, cfg, p256Host, []string{ssh.KeyExchangeMLKEM768X25519}, rsaHost, p384Host, edHost)
+			if err != nil {
+				t.Fatalf("handshake with %s trusted in known_hosts failed: %v", name, err)
+			}
+		})
+	}
+}
+
+func TestSetSSHHostKeyCallback_SetsAlgorithmsFromKnownHosts(t *testing.T) {
+	clientKey, _ := newEd25519(t)
+	_, edHost := newEd25519(t)
+	w := &Watcher{cfg: sshFixture(t, clientKey, edHost.PublicKey(), false)}
+	auth, err := w.buildAuth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := auth.(*gitssh.PublicKeys)
+	if !slices.Equal(pk.HostKeyAlgorithms, []string{ssh.KeyAlgoED25519}) {
+		t.Errorf("HostKeyAlgorithms = %v, want [%s]", pk.HostKeyAlgorithms, ssh.KeyAlgoED25519)
+	}
+}
+
+func TestSetSSHHostKeyCallback_UnknownHostLeavesDefaults(t *testing.T) {
+	clientKey, _ := newEd25519(t)
+	_, edHost := newEd25519(t)
+	cfg := sshFixture(t, clientKey, edHost.PublicKey(), false)
+	cfg.RepoURL = "git@other.example:o/r.git"
+	w := &Watcher{cfg: cfg}
+	auth, err := w.buildAuth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := auth.(*gitssh.PublicKeys).HostKeyAlgorithms; len(got) != 0 {
+		t.Errorf("HostKeyAlgorithms = %v for a host known_hosts does not list, want none", got)
+	}
+}
+
+func TestSSHHostWithPort(t *testing.T) {
+	for u, want := range map[string]string{
+		"git@github.com:o/r.git":               "github.com:22",
+		"github.com:o/r.git":                   "github.com:22",
+		"ssh://git@git.example:2222/o/r.git":   "git.example:2222",
+		"ssh://git@[2001:db8::1]:2222/o/r.git": "[2001:db8::1]:2222",
+	} {
+		got, ok := sshHostWithPort(u)
+		if !ok || got != want {
+			t.Errorf("sshHostWithPort(%q) = %q, %v; want %q", u, got, ok, want)
+		}
+	}
+	if _, ok := sshHostWithPort("https://github.com/o/r.git"); ok {
+		t.Error("https URL reported as SSH")
+	}
+}

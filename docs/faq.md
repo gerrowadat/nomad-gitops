@@ -225,6 +225,18 @@ an endpoint supports, `openssl s_client -connect host:443 -groups X25519MLKEM768
 (OpenSSL 3.5+) succeeds only if it speaks the hybrid group. See
 [TLS key exchange](design/tls-key-exchange.md).
 
+## SSH fetch fails with `knownhosts: key mismatch`
+
+nomad-gitops asks the server for a host key of a type known_hosts holds for
+the remote, so one entry per host is enough. A `key mismatch` therefore means
+the key in known_hosts is not one the server has: the server's key changed, or
+the entry is for a different host. Re-fetch it (`ssh-keyscan -t ed25519
+github.com`). The lookup uses the host and port from `--repo-url`; a
+`~/.ssh/config` `HostName` or `Port` override is not applied to it. Releases
+before this fix asked for the ECDSA P-256 key first regardless, so a
+known_hosts file holding only the ed25519 line failed against GitHub. See
+[Git access](setup/git-access.md#private-repo-over-ssh-key).
+
 ## `--git-disable-p256` and SSH fails with a host key error
 
 With `--git-disable-p256`, ECDSA P-256 host keys are not accepted. If
