@@ -10,7 +10,7 @@ nomad-gitops release by running the full regression suite.
 NOMAD_VERSION=1.9.7 go test -tags=regression -timeout 15m -v ./tests/regression/...
 
 # Against multiple versions
-make test-regression-versions NOMAD_VERSIONS="1.9.7 1.10.5 1.11.3 2.0.7"
+make test-regression-versions NOMAD_VERSIONS="1.9.7 1.10.5 1.11.3 2.0.7 2.1.1"
 
 # Against an already-running cluster
 NOMAD_ADDR=http://127.0.0.1:4646 go test -tags=regression -timeout 15m -v ./tests/regression/...
@@ -20,23 +20,25 @@ After a successful run, add a row to the table below and update `tests/regressio
 
 ## Compatibility matrix
 
-| nomad-gitops | Nomad 1.9.x | Nomad 1.10.x | Nomad 1.11.x | Nomad 2.0.x | Notes |
-|----------------|:-----------:|:------------:|:------------:|:-----------:|-------|
-| v1.2.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    | Freezes (Nomad Variables read, and write with `--enable-freeze-api`). The freeze regression tests exercise the Variables API end to end on every version above |
-| v1.1.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.4    | `apply_detail` on diffs; per-job drift alert; `--reclone-interval`; dependency bumps (no Nomad-facing behaviour change) |
-| v1.0.2         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.4    | Security/dependency patch; plan-diff depth cap (no behaviour change for well-formed jobs) |
-| v1.0.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Renamed from nomad-botherer; metrics `nomad_botherer_*` → `nomad_gitops_*` (no behaviour change) |
-| v0.9.1         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Workload identity fixed via `/v1/acl/login` token exchange (#74) |
-| v0.9.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Nomad workload-identity auth; policy-widening defers pre-existing drift (#69) |
-| v0.8.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Adds flap-loop guard and optional active rollback |
-| v0.7.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Adds deregistration of repo-removed jobs |
-| v0.6.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    | Full apply suite (policies, pre-existing drift, apply_action) |
-| v0.4.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |       |
-| v0.1.2         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |       |
+| nomad-gitops | Nomad 1.9.x | Nomad 1.10.x | Nomad 1.11.x | Nomad 2.0.x | Nomad 2.1.x | Notes |
+|----------------|:-----------:|:------------:|:------------:|:-----------:|:-----------:|-------|
+| v1.3.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    | ✅ 2.1.1    | Hybrid post-quantum TLS by default, P-256 dropped (`--tls-key-exchange`); `--git-disable-p256`; SSH host-key selection from known_hosts. First release verified on 2.1.x. The suite reaches Nomad over plain HTTP and git over `file://`, so neither the TLS policy nor SSH host-key selection is exercised by it; both are covered by unit tests against local TLS and SSH servers |
+| v1.2.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    |     —       | Freezes (Nomad Variables read, and write with `--enable-freeze-api`). The freeze regression tests exercise the Variables API end to end on every version above |
+| v1.1.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.4    |     —       | `apply_detail` on diffs; per-job drift alert; `--reclone-interval`; dependency bumps (no Nomad-facing behaviour change) |
+| v1.0.2         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.4    |     —       | Security/dependency patch; plan-diff depth cap (no behaviour change for well-formed jobs) |
+| v1.0.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Renamed from nomad-botherer; metrics `nomad_botherer_*` → `nomad_gitops_*` (no behaviour change) |
+| v0.9.1         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Workload identity fixed via `/v1/acl/login` token exchange (#74) |
+| v0.9.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Nomad workload-identity auth; policy-widening defers pre-existing drift (#69) |
+| v0.8.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Adds flap-loop guard and optional active rollback |
+| v0.7.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Adds deregistration of repo-removed jobs |
+| v0.6.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       | Full apply suite (policies, pre-existing drift, apply_action) |
+| v0.4.0         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       |       |
+| v0.1.2         | ✅ 1.9.6    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.2    |     —       |       |
 
-v1.1.1 and v1.1.2 are absent deliberately: both were dependency-only patch
-releases with no Nomad-facing change, and neither was separately run against
-the matrix. v1.2.0 above supersedes them.
+v1.1.1, v1.1.2 and v1.2.1 are absent deliberately: all three were
+dependency-only patch releases with no Nomad-facing change, and none was
+separately run against the matrix. The next minor release above each
+supersedes it.
 
 Each line is tested at its latest patch at the time of the release. For
 v1.2.0 that moved Nomad 2.0.x from 2.0.4 to 2.0.7; the other three lines had

@@ -51,6 +51,37 @@ type VersionRecord struct {
 //  3. Update docs/nomad-versions.md.
 var TestedVersions = []VersionRecord{
 	{
+		NomadVersion:  "2.1.1",
+		GitopsRelease: "v1.3.0",
+		TestedAt:      time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		Passed:        true,
+		Notes:         "First 2.1.x in the matrix. The suite reaches Nomad over plain HTTP and git over file://, so the v1.3.0 TLS and SSH changes are covered by unit tests, not by this suite.",
+	},
+	{
+		NomadVersion:  "2.0.7",
+		GitopsRelease: "v1.3.0",
+		TestedAt:      time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		Passed:        true,
+	},
+	{
+		NomadVersion:  "1.11.3",
+		GitopsRelease: "v1.3.0",
+		TestedAt:      time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		Passed:        true,
+	},
+	{
+		NomadVersion:  "1.10.5",
+		GitopsRelease: "v1.3.0",
+		TestedAt:      time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		Passed:        true,
+	},
+	{
+		NomadVersion:  "1.9.7",
+		GitopsRelease: "v1.3.0",
+		TestedAt:      time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		Passed:        true,
+	},
+	{
 		NomadVersion:  "2.0.7",
 		GitopsRelease: "v1.2.0",
 		TestedAt:      time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC),

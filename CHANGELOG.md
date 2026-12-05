@@ -5,19 +5,20 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
-## Unreleased
+## v1.3.0 — 2026-12-05
 
-### Fixed
+Outbound connections prefer hybrid post-quantum key exchange, and NIST P-256
+is no longer offered by default. Also fixes SSH host-key verification against
+servers that offer several host keys (GitHub among them). Verified against
+Nomad 1.9.7, 1.10.5, 1.11.3, 2.0.7 and 2.1.1 (full regression suite, each
+version); 2.1.x is newly in the matrix.
 
-- **SSH fetches no longer fail with `knownhosts: key mismatch` when known_hosts
-  holds only some of the remote's host keys.** With `--git-ssh-key`, the client
-  asked for host keys in x/crypto's default order (ECDSA P-256 first), so a
-  server offering several keys (GitHub offers RSA, ECDSA P-256 and ed25519)
-  presented one that a known_hosts file with only the ed25519 line could not
-  verify. nomad-gitops now asks for the key types known_hosts holds for the
-  remote (every certificate type for a `@cert-authority` entry), looking the
-  host up after any `~/.ssh/config` `Hostname`/`Port` override, as go-git
-  does when it dials.
+**Upgrade note.** This release changes an existing default in a way that can
+stop a deployment connecting: a Nomad API or git endpoint
+(or a TLS-terminating proxy in front of one) that supports only P-256 for key
+exchange now fails the TLS handshake. Most do not: anything offering X25519 or
+P-384 is unaffected. If yours does, set `--tls-key-exchange=compat` until the
+endpoint is fixed. Everything else is additive or a bug fix.
 
 ### Changed
 
@@ -39,6 +40,38 @@
   exchange and P-256 host keys are refused, as is a P-256 client key. The
   remote's known_hosts entry must then be ed25519, RSA or P-384. See
   `docs/setup/git-access.md`.
+
+### Fixed
+
+- **SSH fetches no longer fail with `knownhosts: key mismatch` when known_hosts
+  holds only some of the remote's host keys.** With `--git-ssh-key`, the client
+  asked for host keys in x/crypto's default order (ECDSA P-256 first), so a
+  server offering several keys (GitHub offers RSA, ECDSA P-256 and ed25519)
+  presented one that a known_hosts file with only the ed25519 line could not
+  verify. nomad-gitops now asks for the key types known_hosts holds for the
+  remote (every certificate type for a `@cert-authority` entry), looking the
+  host up after any `~/.ssh/config` `Hostname`/`Port` override, as go-git
+  does when it dials.
+
+## v1.2.1 — 2026-11-19
+
+Dependency and security-scan patch release. No functional or Nomad-facing
+changes.
+
+### Changed
+
+- Go toolchain to 1.27.4 (builder image `golang:1.27.4-alpine`), and
+  `golang.org/x/net` 0.58.0 → 0.63.0, clearing the open Trivy image-scan
+  findings.
+- `golang.org/x/crypto` 0.57.0 → 0.59.0.
+- `github.com/prometheus/client_golang` 1.24.1 → 1.25.0.
+- CI: govulncheck SARIF stacks are deduplicated before upload, so the
+  code-scanning upload no longer fails.
+
+> Recorded retrospectively: v1.2.1 was tagged without a CHANGELOG entry.
+> Reconstructed from the Git history of the tag and its GitHub release notes.
+> It was not separately verified against the Nomad version matrix — it is
+> dependency-only, with no Nomad-facing change. v1.3.0 above supersedes it.
 
 ## v1.2.0 — 2026-10-16
 
