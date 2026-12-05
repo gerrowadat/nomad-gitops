@@ -50,6 +50,19 @@ Host-key verification is on by default. Point `--git-ssh-known-hosts` at a file
 containing the remote's host key, or rely on the default `~/.ssh/known_hosts`
 search. In a container, mount both the key and a `known_hosts` file.
 
+known_hosts needs only one of the remote's keys. nomad-gitops asks the server
+for the key types known_hosts holds for that host, so a server offering several
+(GitHub offers RSA, ECDSA and ed25519) presents the one you trust. For GitHub,
+the `ssh-ed25519` line is enough; check it against GitHub's published SSH key
+fingerprints rather than trusting `ssh-keyscan` output blindly. A
+`@cert-authority` line works too, whatever key type the CA and the host key
+use.
+
+The host is looked up the way go-git dials it: if `~/.ssh/config` sets a
+`Hostname` (and optionally `Port`) for the host in `--repo-url`, the known_hosts
+entry must be for that effective host and port, since that is also what the
+host key is verified against.
+
 See [Configuration](../configuration.md) for the full flag reference.
 
 ## Disabling P-256
@@ -69,11 +82,9 @@ otherwise) no longer needs it, without waiting on a release.
   use ed25519.
 - **Host keys.** Because ECDSA P-256 host keys are no longer accepted, the
   known_hosts entry for the remote must be one of its other keys. For GitHub
-  that is the `ssh-ed25519` line from `ssh-keyscan github.com`. nomad-gitops
-  asks the server only for the key types known_hosts has for that host, so a
-  server offering several keys (GitHub offers RSA, ECDSA and ed25519) presents
-  the one you trust. If known_hosts has only P-256 keys for the remote, the
-  fetch fails with an error saying so.
+  that is its `ssh-ed25519` key, checked against GitHub's published
+  fingerprints. If known_hosts
+  has only P-256 keys for the remote, the fetch fails with an error saying so.
 - **SSH agent.** Without `--git-ssh-key`, go-git builds the SSH client config
   itself and the restriction cannot be applied; a warning is logged.
 

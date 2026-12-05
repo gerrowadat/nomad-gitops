@@ -19,75 +19,94 @@ import (
 // applied here instead, on the config the auth method hands to go-git.
 type noP256SSHAuth struct {
 	*gitssh.PublicKeys
-
-	// knownHosts and hostWithPort let ClientConfig offer only the host key
-	// algorithms known_hosts can verify for the remote. Without that the
-	// list falls back to x/crypto's supported order, which prefers RSA over
-	// P-384 and ed25519: a server offering several keys (GitHub offers RSA,
-	// P-256 and ed25519) would then present one known_hosts does not trust.
-	// go-git does this detection itself only when it builds the host key
-	// callback; nomad-gitops always supplies one. nil when no known_hosts
-	// file could be read.
-	knownHosts   *knownhosts.HostKeyDB
-	hostWithPort string
 }
 
-// newNoP256SSHAuth wraps auth for --git-disable-p256. knownHostsFile is
-// --git-ssh-known-hosts (empty for the default locations) and repoURL
-// identifies the remote whose known_hosts entries decide the host key
-// algorithms. A P-256 client key is refused outright: disabling P-256 for the
-// connection while signing with it would not mean much.
-func newNoP256SSHAuth(auth *gitssh.PublicKeys, knownHostsFile, repoURL string) (*noP256SSHAuth, error) {
+// newNoP256SSHAuth wraps auth for --git-disable-p256. A P-256 client key is
+// refused outright: disabling P-256 for the connection while signing with it
+// would not mean much.
+func newNoP256SSHAuth(auth *gitssh.PublicKeys) (*noP256SSHAuth, error) {
 	if t := auth.Signer.PublicKey().Type(); isP256Algo(t) {
 		return nil, fmt.Errorf("--git-disable-p256 is set but the SSH key is %s; use an ed25519 (or P-384) key", t)
 	}
-	a := &noP256SSHAuth{PublicKeys: auth}
-
-	var files []string
-	if knownHostsFile != "" {
-		files = []string{knownHostsFile}
-	}
-	db, err := gitssh.NewKnownHostsDb(files...)
-	if err != nil {
-		if knownHostsFile != "" {
-			return nil, fmt.Errorf("loading known_hosts from %s: %w", knownHostsFile, err)
-		}
-		// No default known_hosts: setSSHHostKeyCallback has already warned
-		// that verification is off, and there is nothing to detect from.
-		return a, nil
-	}
-	ep, err := transport.NewEndpoint(repoURL)
-	if err != nil {
-		return nil, fmt.Errorf("parsing repo URL: %w", err)
-	}
-	port := ep.Port
-	if port <= 0 {
-		port = gitssh.DefaultPort
-	}
-	a.knownHosts = db
-	a.hostWithPort = net.JoinHostPort(ep.Host, strconv.Itoa(port))
-	// Verify with the same database the algorithms come from.
-	auth.HostKeyCallback = db.HostKeyCallback()
-	return a, nil
+	return &noP256SSHAuth{PublicKeys: auth}, nil
 }
 
-// ClientConfig implements gitssh.AuthMethod.
+// ClientConfig implements gitssh.AuthMethod. The host key algorithms arrive
+// already narrowed to what known_hosts holds for the remote (see
+// setSSHHostKeyCallback); this only removes P-256 from them.
 func (a *noP256SSHAuth) ClientConfig() (*ssh.ClientConfig, error) {
 	cfg, err := a.PublicKeys.ClientConfig()
 	if err != nil {
 		return nil, err
 	}
-	if a.knownHosts != nil {
-		if trusted := a.knownHosts.HostKeyAlgorithms(a.hostWithPort); len(trusted) > 0 {
-			usable := withoutP256Algos(trusted)
-			if len(usable) == 0 {
-				return nil, fmt.Errorf("--git-disable-p256 is set but known_hosts only has P-256 host keys for %s; add its ed25519 key (ssh-keyscan -t ed25519 <host>)", a.hostWithPort)
-			}
-			cfg.HostKeyAlgorithms = usable
-		}
+	if trusted := cfg.HostKeyAlgorithms; len(trusted) > 0 && len(withoutP256Algos(trusted)) == 0 {
+		return nil, fmt.Errorf("--git-disable-p256 is set but known_hosts only has P-256 host keys for the remote; add its ed25519 key, verifying the fingerprint through a trusted channel")
 	}
 	restrictSSHConfigP256(cfg)
 	return cfg, nil
+}
+
+// trustedHostKeyAlgorithms returns the host key algorithms known_hosts can
+// verify for hostWithPort, in known_hosts order, or nil if it has no entry.
+// A plain key contributes its own type (RSA as rsa-sha2-512, rsa-sha2-256,
+// ssh-rsa). A @cert-authority entry contributes every supported certificate
+// algorithm: the CA's key type says nothing about the host key it signed (an
+// ed25519 CA can sign an RSA host certificate), so knownhosts.HostKeyAlgorithms,
+// which maps the CA's own type to a certificate algorithm, is not used here.
+func trustedHostKeyAlgorithms(db *knownhosts.HostKeyDB, hostWithPort string) []string {
+	var algos []string
+	seen := map[string]bool{}
+	add := func(a string) {
+		if !seen[a] {
+			seen[a] = true
+			algos = append(algos, a)
+		}
+	}
+	for _, k := range db.HostKeys(hostWithPort) {
+		if k.Cert {
+			for _, a := range ssh.SupportedAlgorithms().HostKeys {
+				if strings.Contains(a, "-cert-v01@openssh.com") {
+					add(a)
+				}
+			}
+			continue
+		}
+		if t := k.Type(); t == ssh.KeyAlgoRSA {
+			add(ssh.KeyAlgoRSASHA512)
+			add(ssh.KeyAlgoRSASHA256)
+			add(ssh.KeyAlgoRSA)
+		} else {
+			add(t)
+		}
+	}
+	return algos
+}
+
+// sshHostWithPort returns the host:port go-git dials, and verifies the host
+// key against, for an SSH repo URL. It mirrors go-git's getHostWithPort: an
+// ssh_config Hostname for the URL's host (via gitssh.DefaultSSHConfig)
+// replaces the host, together with any Port set there; otherwise the URL's
+// host and port, defaulting to 22. ok is false for a URL that is not SSH.
+func sshHostWithPort(repoURL string) (string, bool) {
+	ep, err := transport.NewEndpoint(repoURL)
+	if err != nil || ep.Protocol != "ssh" {
+		return "", false
+	}
+	host, port := ep.Host, ep.Port
+	if c := gitssh.DefaultSSHConfig; c != nil {
+		if h := c.Get(ep.Host, "Hostname"); h != "" {
+			host = h
+			if p, err := strconv.Atoi(c.Get(ep.Host, "Port")); err == nil {
+				port = p
+			}
+			return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)), true
+		}
+	}
+	if port <= 0 {
+		port = gitssh.DefaultPort
+	}
+	// go-git keeps the brackets on an IPv6 host; JoinHostPort adds its own.
+	return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)), true
 }
 
 // restrictSSHConfigP256 sets cfg's key exchanges and host key algorithms to

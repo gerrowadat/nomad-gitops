@@ -97,7 +97,9 @@ for GitHub (or any other remote) once it no longer needs it, regardless of
   (via `knownhosts.HostKeyDB`, as go-git does when it builds the callback
   itself), then P-256 is filtered out. Falling back to x/crypto's supported
   list instead would prefer RSA over P-384 and ed25519, and a server offering
-  several host keys would present one known_hosts does not trust.
+  several host keys would present one known_hosts does not trust. The same
+  known_hosts detection now applies without the flag too, since the default
+  order (P-256 first) had the same problem.
 - A P-256 client key is refused at startup rather than silently used.
 - SSH-agent auth is not covered: go-git builds that config internally.
 

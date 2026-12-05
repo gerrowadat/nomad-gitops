@@ -7,6 +7,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- **SSH fetches no longer fail with `knownhosts: key mismatch` when known_hosts
+  holds only some of the remote's host keys.** With `--git-ssh-key`, the client
+  asked for host keys in x/crypto's default order (ECDSA P-256 first), so a
+  server offering several keys (GitHub offers RSA, ECDSA P-256 and ed25519)
+  presented one that a known_hosts file with only the ed25519 line could not
+  verify. nomad-gitops now asks for the key types known_hosts holds for the
+  remote (every certificate type for a `@cert-authority` entry), looking the
+  host up after any `~/.ssh/config` `Hostname`/`Port` override, as go-git
+  does when it dials.
+
 ### Changed
 
 - **Outbound TLS prefers hybrid post-quantum key exchange and no longer offers
