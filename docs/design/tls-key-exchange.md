@@ -1,7 +1,7 @@
 # Design: outbound TLS key exchange
 
-**Status**: implemented (unreleased). Adds `--tls-key-exchange` /
-`TLS_KEY_EXCHANGE`, default `hybrid-preferred`.
+**Status**: implemented in v1.3.0. Adds `--tls-key-exchange` /
+`TLS_KEY_EXCHANGE`, default `hybrid-preferred`, and `--git-disable-p256`.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Design: temporarily freezing a job without editing Git
 
-**Status**: implemented — Unreleased. Shipped close to as proposed: a per-job
+**Status**: implemented in v1.2.0. Shipped close to as proposed: a per-job
 freeze record in Nomad Variables, holding `REGISTER`, `DEREGISTER` and
 `REVERT`; optional expiry with indefinite freezes permitted and alerted on;
 read-only by default with the write API behind `--enable-freeze-api`; drift
