@@ -477,7 +477,7 @@ func (w *Watcher) setSSHHostKeyCallback(auth *gitssh.PublicKeys) error {
 	if hostWithPort, ok := sshHostWithPort(w.cfg.RepoURL); ok {
 		// Empty when known_hosts has no entry for the host; x/crypto's
 		// defaults then apply and the callback rejects the unknown host.
-		auth.HostKeyAlgorithms = db.HostKeyAlgorithms(hostWithPort)
+		auth.HostKeyAlgorithms = trustedHostKeyAlgorithms(db, hostWithPort)
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
+	"github.com/skeema/knownhosts"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -39,28 +40,73 @@ func (a *noP256SSHAuth) ClientConfig() (*ssh.ClientConfig, error) {
 		return nil, err
 	}
 	if trusted := cfg.HostKeyAlgorithms; len(trusted) > 0 && len(withoutP256Algos(trusted)) == 0 {
-		return nil, fmt.Errorf("--git-disable-p256 is set but known_hosts only has P-256 host keys for the remote; add its ed25519 key (ssh-keyscan -t ed25519 <host>)")
+		return nil, fmt.Errorf("--git-disable-p256 is set but known_hosts only has P-256 host keys for the remote; add its ed25519 key, verifying the fingerprint through a trusted channel")
 	}
 	restrictSSHConfigP256(cfg)
 	return cfg, nil
 }
 
-// sshHostWithPort returns the host:port go-git dials for an SSH repo URL, as
-// known_hosts lookups expect it (port 22 when none is given). ok is false for
-// a URL that is not SSH. An ssh_config HostName or Port override for the host
-// is not applied, so with one the lookup may find nothing and x/crypto's
-// default host key order is used.
+// trustedHostKeyAlgorithms returns the host key algorithms known_hosts can
+// verify for hostWithPort, in known_hosts order, or nil if it has no entry.
+// A plain key contributes its own type (RSA as rsa-sha2-512, rsa-sha2-256,
+// ssh-rsa). A @cert-authority entry contributes every supported certificate
+// algorithm: the CA's key type says nothing about the host key it signed (an
+// ed25519 CA can sign an RSA host certificate), so knownhosts.HostKeyAlgorithms,
+// which maps the CA's own type to a certificate algorithm, is not used here.
+func trustedHostKeyAlgorithms(db *knownhosts.HostKeyDB, hostWithPort string) []string {
+	var algos []string
+	seen := map[string]bool{}
+	add := func(a string) {
+		if !seen[a] {
+			seen[a] = true
+			algos = append(algos, a)
+		}
+	}
+	for _, k := range db.HostKeys(hostWithPort) {
+		if k.Cert {
+			for _, a := range ssh.SupportedAlgorithms().HostKeys {
+				if strings.Contains(a, "-cert-v01@openssh.com") {
+					add(a)
+				}
+			}
+			continue
+		}
+		if t := k.Type(); t == ssh.KeyAlgoRSA {
+			add(ssh.KeyAlgoRSASHA512)
+			add(ssh.KeyAlgoRSASHA256)
+			add(ssh.KeyAlgoRSA)
+		} else {
+			add(t)
+		}
+	}
+	return algos
+}
+
+// sshHostWithPort returns the host:port go-git dials, and verifies the host
+// key against, for an SSH repo URL. It mirrors go-git's getHostWithPort: an
+// ssh_config Hostname for the URL's host (via gitssh.DefaultSSHConfig)
+// replaces the host, together with any Port set there; otherwise the URL's
+// host and port, defaulting to 22. ok is false for a URL that is not SSH.
 func sshHostWithPort(repoURL string) (string, bool) {
 	ep, err := transport.NewEndpoint(repoURL)
 	if err != nil || ep.Protocol != "ssh" {
 		return "", false
 	}
-	port := ep.Port
+	host, port := ep.Host, ep.Port
+	if c := gitssh.DefaultSSHConfig; c != nil {
+		if h := c.Get(ep.Host, "Hostname"); h != "" {
+			host = h
+			if p, err := strconv.Atoi(c.Get(ep.Host, "Port")); err == nil {
+				port = p
+			}
+			return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)), true
+		}
+	}
 	if port <= 0 {
 		port = gitssh.DefaultPort
 	}
 	// go-git keeps the brackets on an IPv6 host; JoinHostPort adds its own.
-	return net.JoinHostPort(strings.Trim(ep.Host, "[]"), strconv.Itoa(port)), true
+	return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)), true
 }
 
 // restrictSSHConfigP256 sets cfg's key exchanges and host key algorithms to

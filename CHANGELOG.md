@@ -15,7 +15,9 @@
   server offering several keys (GitHub offers RSA, ECDSA P-256 and ed25519)
   presented one that a known_hosts file with only the ed25519 line could not
   verify. nomad-gitops now asks for the key types known_hosts holds for the
-  remote, as go-git does when it builds its own callback.
+  remote (every certificate type for a `@cert-authority` entry), looking the
+  host up after any `~/.ssh/config` `Hostname`/`Port` override, as go-git
+  does when it dials.
 
 ### Changed
 

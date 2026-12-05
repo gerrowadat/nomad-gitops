@@ -229,19 +229,24 @@ an endpoint supports, `openssl s_client -connect host:443 -groups X25519MLKEM768
 
 nomad-gitops asks the server for a host key of a type known_hosts holds for
 the remote, so one entry per host is enough. A `key mismatch` therefore means
-the key in known_hosts is not one the server has: the server's key changed, or
-the entry is for a different host. Re-fetch it (`ssh-keyscan -t ed25519
-github.com`). The lookup uses the host and port from `--repo-url`; a
-`~/.ssh/config` `HostName` or `Port` override is not applied to it. Releases
-before this fix asked for the ECDSA P-256 key first regardless, so a
-known_hosts file holding only the ed25519 line failed against GitHub. See
+the server presented a key that is not in known_hosts: the entry is for a
+different host (with an `~/.ssh/config` `Hostname`/`Port` override, it must be
+for the effective host and port), the server's key was rotated, or someone is
+intercepting the connection. Do not just replace the entry with fresh
+`ssh-keyscan` output, which is not authenticated: check the new key's
+fingerprint against one obtained through a trusted channel (for GitHub, its
+published SSH key fingerprints) first. Releases before this fix asked for the
+ECDSA P-256 key first regardless, so a known_hosts file holding only the
+ed25519 line failed against GitHub. See
 [Git access](setup/git-access.md#private-repo-over-ssh-key).
 
 ## `--git-disable-p256` and SSH fails with a host key error
 
 With `--git-disable-p256`, ECDSA P-256 host keys are not accepted. If
 known_hosts only has the remote's `ecdsa-sha2-nistp256` entry, the fetch fails
-with `known_hosts only has P-256 host keys`. Add its ed25519 key (`ssh-keyscan -t ed25519 github.com`). A P-256
+with `known_hosts only has P-256 host keys`. Add its ed25519 key, checking the
+fingerprint against one from a trusted channel (for GitHub, its published SSH
+key fingerprints) rather than trusting `ssh-keyscan` output alone. A P-256
 `--git-ssh-key` is also refused at startup. See
 [Git access](setup/git-access.md#disabling-p-256).
 
