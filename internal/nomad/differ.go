@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -18,6 +20,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
 	"github.com/gerrowadat/nomad-gitops/internal/config"
+	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
 )
 
 // jobBlockRe matches a top-level Nomad job stanza in HCL.
@@ -599,6 +602,37 @@ func newDifferBase(jobs NomadJobsClient, cfg *config.Config, reg prometheus.Regi
 	return d
 }
 
+// nomadHTTPClient builds the HTTP client for the Nomad API so outbound TLS
+// follows --tls-key-exchange. It mirrors what nomadapi.NewClient does for its
+// own default client (pooled transport, 10s handshake timeout, HTTP/1 only,
+// then the NOMAD_CACERT / NOMAD_CLIENT_CERT / ... settings from
+// nomadCfg.TLSConfig via nomadapi.ConfigureTLS), because nomadapi.NewClient
+// skips all of that when HttpClient is supplied. Returns nil for a unix
+// socket address (any URL whose scheme is "unix", including the unix:/path
+// form), which has no TLS: nomadapi then builds its own socket client. An
+// unparseable address is also left to nomadapi, which reports it.
+func nomadHTTPClient(cfg *config.Config, nomadCfg *nomadapi.Config) (*http.Client, error) {
+	if u, err := url.Parse(nomadCfg.Address); err != nil || u.Scheme == "unix" {
+		return nil, nil
+	}
+	mode, err := tlspolicy.ParseMode(cfg.TLSKeyExchange)
+	if err != nil {
+		return nil, err
+	}
+	tr, err := tlspolicy.Transport(mode)
+	if err != nil {
+		return nil, err
+	}
+	// Alloc exec and other websocket endpoints are not reliable over HTTP/2;
+	// nomadapi forces HTTP/1 for the same reason.
+	tr.ForceAttemptHTTP2 = false
+	hc := &http.Client{Transport: tr}
+	if err := nomadapi.ConfigureTLS(hc, nomadCfg.TLSConfig); err != nil {
+		return nil, fmt.Errorf("configuring Nomad TLS: %w", err)
+	}
+	return hc, nil
+}
+
 // NewDiffer creates a Differ backed by a real Nomad API client, registering
 // metrics into the default Prometheus registry.
 func NewDiffer(cfg *config.Config) (*Differ, error) {
@@ -626,6 +660,12 @@ func NewDifferWithRegistry(cfg *config.Config, reg prometheus.Registerer) (*Diff
 	// Set the token explicitly (possibly to "") so it always reflects our
 	// resolution and overrides whatever DefaultConfig read from NOMAD_TOKEN.
 	nomadCfg.SecretID = token
+
+	httpClient, err := nomadHTTPClient(cfg, nomadCfg)
+	if err != nil {
+		return nil, err
+	}
+	nomadCfg.HttpClient = httpClient
 
 	client, err := nomadapi.NewClient(nomadCfg)
 	if err != nil {

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
 )
 
 type Config struct {
@@ -19,6 +21,10 @@ type Config struct {
 	GitSSHKeyPath        string
 	GitSSHKeyPass        string
 	GitSSHKnownHostsFile string
+	// GitDisableP256 removes every NIST P-256 algorithm from connections to
+	// the git remote, over both https (TLS groups) and SSH (key exchange,
+	// host keys, client key), regardless of --tls-key-exchange.
+	GitDisableP256 bool
 
 	// Nomad
 	NomadAddr      string
@@ -139,6 +145,10 @@ type Config struct {
 	// accumulate history over a long-running process. 0 disables reclones.
 	RecloneInterval time.Duration
 
+	// TLSKeyExchange selects the key-exchange groups offered on outbound TLS
+	// (Nomad API, git over https). See internal/tlspolicy.
+	TLSKeyExchange string
+
 	// Logging
 	LogLevel string
 }
@@ -161,6 +171,8 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	fs.StringVar(&c.GitSSHKeyPath, "git-ssh-key", envOrDefault("GIT_SSH_KEY", ""), "Path to SSH private key for git auth")
 	fs.StringVar(&c.GitSSHKeyPass, "git-ssh-key-password", envOrDefault("GIT_SSH_KEY_PASSWORD", ""), "SSH private key passphrase")
 	fs.StringVar(&c.GitSSHKnownHostsFile, "git-ssh-known-hosts", envOrDefault("GIT_SSH_KNOWN_HOSTS", ""), "Path to known_hosts file for SSH host key verification (defaults to ~/.ssh/known_hosts; set to empty string to use system defaults)")
+
+	fs.BoolVar(&c.GitDisableP256, "git-disable-p256", envBoolOrDefault("GIT_DISABLE_P256", false), "Never use NIST P-256 when talking to the git remote: over https, drop the P-256 TLS groups even under --tls-key-exchange=compat; over SSH, drop ecdh-sha2-nistp256 key exchange and P-256 host key algorithms, and refuse a P-256 --git-ssh-key. Off by default.")
 
 	fs.StringVar(&c.NomadAddr, "nomad-addr", envOrDefault("NOMAD_ADDR", "http://127.0.0.1:4646"), "Nomad API address")
 	fs.StringVar(&c.NomadToken, "nomad-token", envOrDefault("NOMAD_TOKEN", ""), "Nomad ACL token (static SecretID). Intended for manual running and testing; for a deployment under Nomad, use workload identity (see --nomad-login-auth-method).")
@@ -201,6 +213,8 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	fs.DurationVar(&c.MaxNomadStaleness, "max-nomad-staleness", envDurationOrDefault("MAX_NOMAD_STALENESS", 0), "Maximum time since last successful Nomad diff check before forcing a refresh (0 disables)")
 	fs.DurationVar(&c.RecloneInterval, "reclone-interval", envDurationOrDefault("RECLONE_INTERVAL", 24*time.Hour), "How often to discard and re-fetch the in-memory git clone to reclaim memory that grows as pulls accumulate history (0 disables)")
 
+	fs.StringVar(&c.TLSKeyExchange, "tls-key-exchange", envOrDefault("TLS_KEY_EXCHANGE", string(tlspolicy.Default)), "Key exchange groups offered on outbound TLS (Nomad API, git over https): hybrid-preferred (hybrid post-quantum X25519MLKEM768/SecP384r1MLKEM1024 first, classical X25519/P-384 fallback, no P-256), hybrid-only (hybrid groups only, TLS 1.3 required), or compat (hybrid-preferred plus the P-256 groups).")
+
 	fs.StringVar(&c.LogLevel, "log-level", envOrDefault("LOG_LEVEL", "info"), "Log level: debug, info, warn, error")
 
 	if err := fs.Parse(args); err != nil {
@@ -220,6 +234,10 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	case "none", "image-only", "full":
 	default:
 		return nil, fmt.Errorf("--default-update-policy / DEFAULT_UPDATE_POLICY must be one of none, image-only, full; got %q", c.DefaultUpdatePolicy)
+	}
+
+	if _, err := tlspolicy.ParseMode(c.TLSKeyExchange); err != nil {
+		return nil, fmt.Errorf("--tls-key-exchange / TLS_KEY_EXCHANGE: %w", err)
 	}
 
 	switch c.FlapGuard {

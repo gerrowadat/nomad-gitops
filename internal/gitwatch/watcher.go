@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	gitclient "github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage/memory"
@@ -22,6 +24,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
 	"github.com/gerrowadat/nomad-gitops/internal/config"
+	"github.com/gerrowadat/nomad-gitops/internal/tlspolicy"
 )
 
 // Watcher holds a live in-memory clone of a git repo and keeps it up to date.
@@ -51,6 +54,7 @@ func New(cfg *config.Config, onChange func(commit string)) *Watcher {
 // Use this in tests to avoid duplicate-registration panics.
 func NewWithRegistry(cfg *config.Config, onChange func(commit string), reg prometheus.Registerer) *Watcher {
 	f := promauto.With(reg)
+	installHTTPSTransport(cfg)
 	return &Watcher{
 		cfg:       cfg,
 		triggerCh: make(chan struct{}, 1),
@@ -72,6 +76,34 @@ func NewWithRegistry(cfg *config.Config, onChange func(commit string), reg prome
 			Help: "Total number of git fetches triggered by the staleness check.",
 		}),
 	}
+}
+
+// installHTTPSTransport makes go-git's https:// transport follow
+// --tls-key-exchange. go-git has no per-clone transport option, only the
+// process-wide protocol table, so this replaces the "https" entry. The "http"
+// entry gets the same client: go-git follows an http:// to https:// redirect
+// with the client it started on, so leaving "http" on the default would let
+// that TLS connection bypass the policy. go-git
+// clones this transport when an endpoint needs its own TLS settings (a CA
+// bundle, a client certificate), so the key-exchange policy carries over to
+// those too. The mode was validated by config.LoadFromArgs; an invalid one
+// here (a hand-built Config) leaves go-git's default in place and logs it.
+func installHTTPSTransport(cfg *config.Config) {
+	mode, err := tlspolicy.ParseMode(cfg.TLSKeyExchange)
+	if err == nil {
+		var tr *http.Transport
+		tr, err = tlspolicy.Transport(mode)
+		if err == nil {
+			if cfg.GitDisableP256 {
+				tr.TLSClientConfig.CurvePreferences = tlspolicy.WithoutP256(tr.TLSClientConfig.CurvePreferences)
+			}
+			c := githttp.NewClient(&http.Client{Transport: tr})
+			gitclient.InstallProtocol("https", c)
+			gitclient.InstallProtocol("http", c)
+			return
+		}
+	}
+	slog.Error("Not applying --tls-key-exchange to git over https; using go-git's default TLS settings", "err", err)
 }
 
 // cloneInto performs a fresh clone into a new in-memory store and returns the
@@ -395,7 +427,15 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 		if err := w.setSSHHostKeyCallback(auth); err != nil {
 			return nil, err
 		}
+		if w.cfg.GitDisableP256 {
+			return newNoP256SSHAuth(auth, w.cfg.GitSSHKnownHostsFile, w.cfg.RepoURL)
+		}
 		return auth, nil
+	}
+	if w.cfg.GitDisableP256 && isSSHURL(w.cfg.RepoURL) {
+		// Without a key, go-git authenticates through the SSH agent with a
+		// client config it builds itself, which this wrapper cannot reach.
+		slog.Warn("--git-disable-p256 only restricts SSH when --git-ssh-key is set; with the SSH agent, P-256 may still be negotiated")
 	}
 	if w.cfg.GitToken != "" {
 		return &githttp.BasicAuth{

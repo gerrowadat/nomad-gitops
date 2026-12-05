@@ -5,6 +5,29 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
+## Unreleased
+
+### Changed
+
+- **Outbound TLS prefers hybrid post-quantum key exchange and no longer offers
+  P-256.** New flag `--tls-key-exchange` / `TLS_KEY_EXCHANGE`, applied to the
+  Nomad API client and to git over `http(s)://`. The default,
+  `hybrid-preferred`, offers `X25519MLKEM768` and `SecP384r1MLKEM1024` with
+  classical `X25519` and `P-384` as fallback. `hybrid-only` requires a hybrid
+  group (and TLS 1.3); `compat` adds the P-256 groups back. **A Nomad or git
+  endpoint that supports only P-256 for key exchange now fails the
+  handshake**; enable X25519 or P-384 on it, or set
+  `--tls-key-exchange=compat`. See `docs/design/tls-key-exchange.md`.
+
+### Added
+
+- **`--git-disable-p256` / `GIT_DISABLE_P256`** (off by default) keeps P-256
+  off the connection to the git remote: the P-256 TLS groups are dropped even
+  under `compat`, and over SSH with `--git-ssh-key`, `ecdh-sha2-nistp256` key
+  exchange and P-256 host keys are refused, as is a P-256 client key. The
+  remote's known_hosts entry must then be ed25519, RSA or P-384. See
+  `docs/setup/git-access.md`.
+
 ## v1.2.0 — 2026-10-16
 
 Adds freezes: a temporary, per-job hold on applying changes, set without

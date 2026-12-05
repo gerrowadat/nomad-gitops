@@ -38,6 +38,8 @@ your deployment.
 - [Design philosophy](philosophy.md) — why it behaves the way it does.
 - [Prior art](prior-art.md) — other Nomad GitOps tools and the mistakes avoided.
 - [`design/`](design/) — retrospective design records for shipped features.
+  [TLS key exchange](design/tls-key-exchange.md) covers the outbound TLS
+  policy (hybrid post-quantum by default, P-256 phased out).
 - [`proposals/`](proposals/) — not-yet-built ideas.
 
 ## Contributing

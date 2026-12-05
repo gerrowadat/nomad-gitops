@@ -13,6 +13,7 @@ read at startup; flags override them when explicitly passed.
 | `--git-ssh-key` | `GIT_SSH_KEY` | | Path to SSH private key |
 | `--git-ssh-key-password` | `GIT_SSH_KEY_PASSWORD` | | SSH key passphrase |
 | `--git-ssh-known-hosts` | `GIT_SSH_KNOWN_HOSTS` | `~/.ssh/known_hosts` | Path to known_hosts file for SSH host key verification; required when using SSH auth. Defaults to the system known_hosts locations. Omit to allow the default search, or set explicitly to a specific file. |
+| `--git-disable-p256` | `GIT_DISABLE_P256` | `false` | Never use NIST P-256 when talking to the git remote (e.g. GitHub). Over `https://`, drops the P-256 TLS groups even under `--tls-key-exchange=compat`. Over SSH with `--git-ssh-key`, drops `ecdh-sha2-nistp256` key exchange and P-256 host key algorithms, and refuses a P-256 client key. The remote's host key in known_hosts must then be ed25519, RSA or P-384. Not applied to SSH-agent auth (a warning is logged). See [Git access](setup/git-access.md#disabling-p-256). |
 | `--nomad-addr` | `NOMAD_ADDR` | `http://127.0.0.1:4646` | Nomad API address |
 | `--nomad-token` | `NOMAD_TOKEN` | | Nomad ACL token (static SecretID). For manual running and testing. Does not refresh; under Nomad use workload identity. See [Nomad access](setup/nomad-access.md). |
 | `--nomad-token-file` | `NOMAD_TOKEN_FILE` | | Path to a file holding a Nomad ACL token **SecretID** (not a WI JWT), re-read periodically so a rotating token stays current. Takes precedence over `--nomad-token`. See [Nomad access](setup/nomad-access.md). |
@@ -49,6 +50,7 @@ read at startup; flags override them when explicitly passed.
 | `--max-git-staleness` | `MAX_GIT_STALENESS` | `0` (disabled) | If the git repo has not been successfully fetched within this window, force an immediate fetch. Set to `0` to disable. E.g. `--max-git-staleness=30m` |
 | `--max-nomad-staleness` | `MAX_NOMAD_STALENESS` | `0` (disabled) | If the Nomad diff check has not run within this window, force an immediate check. Set to `0` to disable. E.g. `--max-nomad-staleness=10m` |
 | `--reclone-interval` | `RECLONE_INTERVAL` | `24h` | How often to discard the in-memory git clone and fetch a fresh one, reclaiming the object store that grows as pulls accumulate history over a long-running process. Runs from the same loop as polling, so it never overlaps a pull. Set to `0` to disable. |
+| `--tls-key-exchange` | `TLS_KEY_EXCHANGE` | `hybrid-preferred` | Key-exchange groups offered on outbound TLS (the Nomad API and git over `https://`). `hybrid-preferred`: hybrid post-quantum `X25519MLKEM768` and `SecP384r1MLKEM1024`, falling back to classical `X25519` or `P-384`; no P-256 group is offered. `hybrid-only`: the two hybrid groups only, TLS 1.3 required. `compat`: `hybrid-preferred` plus `SecP256r1MLKEM768` and `P-256`, for peers that offer nothing else. Does not affect git over SSH or the HTTP listener (plain HTTP). See [TLS key exchange](design/tls-key-exchange.md). |
 | `--log-level` | `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 
 Logs are written to stderr as JSON (structured via `log/slog`).

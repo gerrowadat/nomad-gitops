@@ -51,3 +51,31 @@ containing the remote's host key, or rely on the default `~/.ssh/known_hosts`
 search. In a container, mount both the key and a `known_hosts` file.
 
 See [Configuration](../configuration.md) for the full flag reference.
+
+## Disabling P-256
+
+`--git-disable-p256` / `GIT_DISABLE_P256=true` stops nomad-gitops from using
+NIST P-256 anywhere on the connection to the git remote. It is off by default,
+and exists so P-256 can be turned off for git as soon as the remote (GitHub or
+otherwise) no longer needs it, without waiting on a release.
+
+- **HTTPS.** The P-256 TLS groups (`P-256`, `SecP256r1MLKEM768`) are removed
+  even when `--tls-key-exchange=compat` is set. The default `hybrid-preferred`
+  already leaves them out, so this only changes anything under `compat`.
+- **SSH (`--git-ssh-key`).** Key exchange is limited to x/crypto/ssh's
+  supported list minus `ecdh-sha2-nistp256` (so `mlkem768x25519-sha256` stays
+  first, then `curve25519-sha256`), and P-256 host key algorithms are not
+  accepted. A P-256 (`ecdsa-sha2-nistp256`) client key is refused at startup;
+  use ed25519.
+- **Host keys.** Because ECDSA P-256 host keys are no longer accepted, the
+  known_hosts entry for the remote must be one of its other keys. For GitHub
+  that is the `ssh-ed25519` line from `ssh-keyscan github.com`. nomad-gitops
+  asks the server only for the key types known_hosts has for that host, so a
+  server offering several keys (GitHub offers RSA, ECDSA and ed25519) presents
+  the one you trust. If known_hosts has only P-256 keys for the remote, the
+  fetch fails with an error saying so.
+- **SSH agent.** Without `--git-ssh-key`, go-git builds the SSH client config
+  itself and the restriction cannot be applied; a warning is logged.
+
+A refused connection shows up in `nomad_gitops_git_fetch_errors_total` and in
+the fetch error log.

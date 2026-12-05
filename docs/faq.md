@@ -214,6 +214,25 @@ secret-like names are redacted before the diff is stored, so they never reach
 `/diffs` or the API. The diff structure and field names are kept. Set
 `--redact-secrets=false` to show real values. See [Monitoring](monitoring.md).
 
+## TLS to Nomad or my git server fails after upgrading (`handshake failure`)
+
+Since the `--tls-key-exchange` flag was added, outbound TLS offers hybrid
+post-quantum groups plus classical `X25519` and `P-384`, and no longer offers
+P-256. A server (or a TLS-terminating proxy in front of it) that only supports
+P-256 for key exchange cannot complete a handshake. Enable `X25519` or `P-384`
+on that endpoint, or set `--tls-key-exchange=compat` while you do. To see what
+an endpoint supports, `openssl s_client -connect host:443 -groups X25519MLKEM768`
+(OpenSSL 3.5+) succeeds only if it speaks the hybrid group. See
+[TLS key exchange](design/tls-key-exchange.md).
+
+## `--git-disable-p256` and SSH fails with a host key error
+
+With `--git-disable-p256`, ECDSA P-256 host keys are not accepted. If
+known_hosts only has the remote's `ecdsa-sha2-nistp256` entry, the fetch fails
+with `known_hosts only has P-256 host keys`. Add its ed25519 key (`ssh-keyscan -t ed25519 github.com`). A P-256
+`--git-ssh-key` is also refused at startup. See
+[Git access](setup/git-access.md#disabling-p-256).
+
 ## Can one instance watch multiple namespaces?
 
 An instance watches one `--nomad-namespace`. Run one per namespace (and, with
