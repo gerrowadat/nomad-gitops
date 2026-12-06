@@ -5,7 +5,7 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
-## v1.3.0 — 2026-12-05
+## v1.3.0 — 2026-12-06
 
 Outbound connections prefer hybrid post-quantum key exchange, and NIST P-256
 is no longer offered by default. Also fixes SSH host-key verification against
