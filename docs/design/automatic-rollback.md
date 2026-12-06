@@ -1,6 +1,6 @@
 # Design: automatic rollback when a change goes badly
 
-**Status**: implemented — Unreleased. Phase 1 (the flap-loop guard, Approach A
+**Status**: implemented in v0.8.0. Phase 1 (the flap-loop guard, Approach A
 and the tag variant Approach B) and Phase 2 (optional active rollback) both
 shipped. See the CHANGELOG and the README "Rollback" section.
 **Date**: 2026-06-17 (proposed, as research) · implemented 2026-06-19
