@@ -5,6 +5,16 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
+## Unreleased
+
+### Security
+
+- **Go 1.27.5 and `golang.org/x/net` v0.64.0.** Go 1.27.4, which v1.3.0 was
+  built with, has known vulnerabilities in the standard library.
+  `govulncheck` reports four as reachable from nomad-gitops: CVE-2026-97044,
+  CVE-2026-97047, CVE-2026-97050 and CVE-2026-97053. `golang.org/x/crypto`
+  moves to v0.61.0 alongside.
+
 ## v1.3.0 — 2026-12-06
 
 Outbound connections prefer hybrid post-quantum key exchange, and NIST P-256
