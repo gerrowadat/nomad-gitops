@@ -2,6 +2,7 @@ package nomad
 
 import (
 	"log/slog"
+	"regexp"
 	"strings"
 
 	nomadapi "github.com/hashicorp/nomad/api"
@@ -15,29 +16,53 @@ const RedactedValue = "[REDACTED]"
 // rendered diff states explicitly that the value was withheld.
 const redactedAnnotation = "value redacted"
 
-// secretKeywords are matched case-insensitively as substrings of field names.
-// A field whose name contains any of these has its values redacted.
+// secretKeywords are matched as substrings of a field name once it has been
+// lowercased and stripped of everything but letters and digits, so "api_key",
+// "api-key" and "apiKey" all match "apikey".
 var secretKeywords = []string{
-	"secret", "password", "passwd", "token", "credential",
-	"api_key", "apikey", "private_key", "access_key",
+	"secret", "password", "passwd", "passphrase", "token", "credential",
+	"apikey", "privatekey", "accesskey", "signingkey", "encryptionkey",
+	"databaseurl", "connectionstring", "authorization",
 }
+
+// secretWords are matched against whole words of a field name, for terms too
+// short to match as substrings ("auth" is also in "author"). "args" is here
+// because command lines routinely carry credentials as flags.
+var secretWords = map[string]bool{"auth": true, "dsn": true, "args": true}
+
+var nonAlnumRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// urlPasswordRe matches a URL with a password in its userinfo.
+var urlPasswordRe = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s]+@`)
 
 // isSensitiveFieldName reports whether a plan-diff field's values should be
 // redacted. All env vars are treated as potentially sensitive (Nomad renders
-// them as fields named "Env[KEY]"), as are template bodies (EmbeddedTmpl) and
-// any field whose name contains a secret-like keyword (e.g. Meta[db_password],
-// driver Config[registry_token]).
+// them as fields named "Env[KEY]"), as are template bodies (EmbeddedTmpl),
+// command arguments, and any field whose name contains a secret-like keyword
+// (e.g. Meta[db_password], driver Config[registry_token]).
 func isSensitiveFieldName(name string) bool {
 	n := strings.ToLower(name)
 	if strings.HasPrefix(n, "env[") || n == "embeddedtmpl" {
 		return true
 	}
+	for _, w := range nonAlnumRe.Split(n, -1) {
+		if secretWords[w] {
+			return true
+		}
+	}
+	squashed := nonAlnumRe.ReplaceAllString(n, "")
 	for _, kw := range secretKeywords {
-		if strings.Contains(n, kw) {
+		if strings.Contains(squashed, kw) {
 			return true
 		}
 	}
 	return false
+}
+
+// isSensitiveField reports whether f should be redacted, by name or because
+// either value holds a URL with an embedded password.
+func isSensitiveField(f *nomadapi.FieldDiff) bool {
+	return isSensitiveFieldName(f.Name) || urlPasswordRe.MatchString(f.Old) || urlPasswordRe.MatchString(f.New)
 }
 
 // RedactJobDiff replaces potentially sensitive field values throughout d with
@@ -96,7 +121,7 @@ func redactObjects(objs []*nomadapi.ObjectDiff, depth int) int {
 func redactFields(fields []*nomadapi.FieldDiff) int {
 	n := 0
 	for _, f := range fields {
-		if f == nil || !isSensitiveFieldName(f.Name) {
+		if f == nil || !isSensitiveField(f) {
 			continue
 		}
 		if f.Old == "" && f.New == "" {

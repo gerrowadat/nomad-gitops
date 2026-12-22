@@ -209,8 +209,8 @@ changes always arrive by PR from humans or other automation. See
 
 ## Why are values `[REDACTED]` in `/diffs`?
 
-`--redact-secrets` is on by default: env vars, template bodies, and fields with
-secret-like names are redacted before the diff is stored, so they never reach
+`--redact-secrets` is on by default: env vars, template bodies, command args,
+fields with secret-like names, and URLs containing a password are redacted before the diff is stored, so they never reach
 `/diffs` or the API. The diff structure and field names are kept. Set
 `--redact-secrets=false` to show real values. See [Monitoring](monitoring.md).
 

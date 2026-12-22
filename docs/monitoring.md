@@ -47,9 +47,12 @@ HTTP 503 during startup.
 By default (`--redact-secrets`), values that might be secrets are redacted from
 plan diffs before they are stored, so `/diffs` shows them as `[REDACTED]` with a
 `(value redacted)` annotation, and a banner in the output says so. This covers
-all env vars, template bodies (`template` stanza contents), and any field whose
-name contains a secret-like keyword (e.g. `Meta[db_password]`,
-`Config[registry_token]`). The shape of the diff — field names, added/deleted/
+all env vars, template bodies (`template` stanza contents), command arguments
+(`args`), any field whose name contains a secret-like keyword (e.g.
+`Meta[db_password]`, `Meta[api-key]`, `Config[registry_token]`), and any value
+holding a URL with a password in it. Matching is by name and URL shape only, so
+a secret under an unremarkable name still shows; `/diffs` has no
+authentication, so restrict who can reach the port if that matters. The shape of the diff — field names, added/deleted/
 edited markers, nesting — is unchanged.
 
 ## `/metrics`

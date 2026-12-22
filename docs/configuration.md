@@ -5,7 +5,7 @@ read at startup; flags override them when explicitly passed.
 
 | Flag | Env var | Default | Description |
 |------|---------|---------|-------------|
-| `--repo-url` | `GIT_REPO_URL` | *(required)* | Remote git repo URL |
+| `--repo-url` | `GIT_REPO_URL` | *(required)* | Remote git repo URL. Credentials in the URL are kept out of the logs and refused for plain `http://`; prefer `--git-token`. |
 | `--branch` | `GIT_BRANCH` | `main` | Branch to watch |
 | `--poll-interval` | `POLL_INTERVAL` | `5m` | How often to poll git for changes |
 | `--hcl-dir` | `HCL_DIR` | *(repo root)* | Subdirectory containing HCL job files |
@@ -27,7 +27,7 @@ read at startup; flags override them when explicitly passed.
 | `--api-key` | `API_KEY` | *(empty — disabled)* | Pre-shared key for `/api/` endpoints (Bearer token). Empty disables the JSON API. |
 | `--diff-interval` | `DIFF_INTERVAL` | `1m` | Periodic Nomad-side drift check interval |
 | `--include-dead-jobs` | `INCLUDE_DEAD_JOBS` | `false` | Treat dead Nomad jobs like running ones (by default dead jobs count as missing) |
-| `--redact-secrets` | `REDACT_SECRETS` | `true` | Redact potentially sensitive plan-diff values before they are stored or rendered. Env vars, template bodies, and fields with secret-like names (`password`, `token`, `secret`, ...) are shown as `[REDACTED]`; the diff structure and field names are kept. Set to `false` to show real values. |
+| `--redact-secrets` | `REDACT_SECRETS` | `true` | Redact potentially sensitive plan-diff values before they are stored or rendered. Env vars, template bodies, command args, fields with secret-like names (`password`, `token`, `api-key`, ...), and URLs containing a password are shown as `[REDACTED]`; the diff structure and field names are kept. Set to `false` to show real values. |
 | `--default-update-policy` | `DEFAULT_UPDATE_POLICY` | `none` | Update policy for managed jobs without an explicit `<prefix>_update_policy` meta key: `none` (detect only), `image-only`, or `full`. See [Applying changes](applying-changes.md). |
 | `--enable-job-creation` | `ENABLE_JOB_CREATION` | `false` | Allow first-time registration of jobs that exist in Git but not in Nomad. Requires an effective policy of `full` for the job. |
 | `--apply-interval` | `APPLY_INTERVAL` | `10s` | Fallback cadence of the apply loop; enqueued updates are also applied immediately. |

@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,6 +220,60 @@ func TestPull_RemoteGone_RecloneFails(t *testing.T) {
 	}
 	if !w.Ready() {
 		t.Error("watcher should keep serving the last good clone")
+	}
+}
+
+// TestPull_ForcePush_ReportsNewCommit covers a rewritten branch, which a pull
+// cannot fast-forward to. The commit reported must be the new clone's HEAD:
+// pairing the old commit with the new files makes FileAtParentOf fail, and the
+// pre-existing-drift guard treats that as "nothing was deferred".
+func TestPull_ForcePush_ReportsNewCommit(t *testing.T) {
+	dir, repo := makeDiskRepo(t, map[string]string{"app.hcl": "v1"})
+	base, err := repo.Head()
+	if err != nil {
+		t.Fatalf("head: %v", err)
+	}
+	commitFiles(t, dir, repo, map[string]string{"app.hcl": "v2"}, "to be rewritten")
+
+	var changes []string
+	w := newTestWatcher(&config.Config{RepoURL: dir, Branch: "main"}, func(commit string) {
+		changes = append(changes, commit)
+	})
+	if err := w.Clone(context.Background()); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatalf("worktree: %v", err)
+	}
+	if err := wt.Reset(&git.ResetOptions{Mode: git.HardReset, Commit: base.Hash()}); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	commitFiles(t, dir, repo, map[string]string{"app.hcl": "v3"}, "rewritten")
+	head, err := repo.Head()
+	if err != nil {
+		t.Fatalf("head: %v", err)
+	}
+	want := head.Hash().String()
+
+	w.pull(context.Background())
+
+	if got := w.LastCommit(); got != want {
+		t.Errorf("LastCommit = %s, want the rewritten tip %s", got, want)
+	}
+	if len(changes) != 1 || changes[0] != want {
+		t.Errorf("onChange calls = %v, want exactly [%s]", changes, want)
+	}
+	files, err := w.ReadHCLFiles()
+	if err != nil {
+		t.Fatalf("ReadHCLFiles: %v", err)
+	}
+	if files["app.hcl"] != "v3" {
+		t.Errorf("app.hcl = %q, want v3", files["app.hcl"])
+	}
+	if parent, ok := w.FileAtParentOf(w.LastCommit(), "app.hcl"); !ok || parent != "v1" {
+		t.Errorf("FileAtParentOf = %q, %v; want v1, true", parent, ok)
 	}
 }
 
@@ -446,6 +501,35 @@ func TestBuildAuth_SSHKey_Valid(t *testing.T) {
 	}
 	if _, ok := auth.(*githttp.BasicAuth); ok {
 		t.Error("SSH key config should not produce HTTP basic auth")
+	}
+}
+
+// TestClone_SSH_NoKnownHosts_Refused verifies that with no known_hosts file
+// anywhere the connection is refused rather than made unverified.
+func TestClone_SSH_NoKnownHosts_Refused(t *testing.T) {
+	// SSH_KNOWN_HOSTS overrides go-git's default search locations.
+	t.Setenv("SSH_KNOWN_HOSTS", filepath.Join(t.TempDir(), "none"))
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generating key: %v", err)
+	}
+	block, err := xssh.MarshalPrivateKey(priv, "test key")
+	if err != nil {
+		t.Fatalf("marshalling key: %v", err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatalf("writing key: %v", err)
+	}
+	logs := captureLogs(t)
+
+	w := newTestWatcher(&config.Config{RepoURL: "ssh://git@127.0.0.1:1/x.git", Branch: "main", GitSSHKeyPath: keyPath}, nil)
+	err = w.Clone(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "known hosts") {
+		t.Errorf("Clone error = %v, want a known hosts failure", err)
+	}
+	if !strings.Contains(logs.String(), "will be refused") {
+		t.Errorf("expected a warning that connections will be refused, got: %s", logs)
 	}
 }
 

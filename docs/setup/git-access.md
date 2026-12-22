@@ -25,6 +25,9 @@ Use a GitHub PAT, GitLab deploy token, or equivalent:
 
 or via `GIT_TOKEN`. The token **requires an `https://` repo URL** — it is
 refused for a plain `http://` URL, which would send it in cleartext.
+Credentials embedded in the URL (`https://user:token@host/...`) work too and are
+stripped from log output, but `GIT_TOKEN` is preferred. They are likewise refused
+for `http://`.
 
 Running under Nomad, supply the token from a Nomad Variable rather than
 hardcoding it in the job's `env {}` block. The example job
@@ -48,7 +51,8 @@ hardcoding it in the job's `env {}` block. The example job
 
 Host-key verification is on by default. Point `--git-ssh-known-hosts` at a file
 containing the remote's host key, or rely on the default `~/.ssh/known_hosts`
-search. In a container, mount both the key and a `known_hosts` file.
+search. If no `known_hosts` file is found, the connection is refused. In a
+container, mount both the key and a `known_hosts` file.
 
 known_hosts needs only one of the remote's keys. nomad-gitops asks the server
 for the key types known_hosts holds for that host, so a server offering several

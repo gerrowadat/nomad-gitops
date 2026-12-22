@@ -5,6 +5,29 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
+## Unreleased
+
+**Upgrade note.** A repo URL with credentials in it over plain `http://` is now
+refused at startup, as `--git-token` over `http://` already was.
+
+### Changed
+
+- **`--redact-secrets` covers more fields:** command `args`, names such as
+  `api-key`, `signing_key`, `database_url`, `dsn` and `auth`, and any value
+  holding a URL with a password in it.
+
+### Fixed
+
+- **A force-pushed branch no longer reports the old commit against the new
+  files.** When a pull could not fast-forward, the fallback re-clone recorded
+  the previous clone's HEAD until the next pull. During that window the check
+  that holds pre-existing drift (see `--apply-existing-drift`) could not find
+  the parent version, and let the drift through.
+- **Credentials in the repo URL are no longer logged.** They appeared in the
+  clone log lines and in clone errors.
+- **The warning for a missing `known_hosts` file is correct.** It said SSH host
+  key verification was disabled; the connection is in fact refused.
+
 ## v1.3.0 — 2026-12-06
 
 Outbound connections prefer hybrid post-quantum key exchange, and NIST P-256
