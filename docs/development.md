@@ -48,9 +48,10 @@ schedule, independent of the regular test suite:
   [Trivy](https://github.com/aquasecurity/trivy) against both `go.mod`/`go.sum`
   and the built container image (catches OS-package CVEs in the `alpine` base
   image that govulncheck, being Go-specific, cannot see). The image scan fails
-  the run on a known-fixable CRITICAL/HIGH CVE; the filesystem scan and
-  govulncheck report only, since a reachable-but-unfixed advisory shouldn't
-  block every push.
+  the run on a known-fixable CRITICAL/HIGH CVE. The govulncheck job fails on a
+  vulnerability that is both reachable and fixed in a newer version
+  (`scripts/govulncheck-gate.sh`); one with no fix yet is reported without
+  failing, since nobody can act on it. The filesystem scan reports only.
 - **[CodeQL](../.github/workflows/codeql.yml)** (weekly, plus every push and
   PR to `main`) — GitHub's static analysis for source-level issues (injection,
   unsafe deserialization, weak crypto) rather than known-CVE dependency
@@ -63,6 +64,11 @@ from its SARIF output before upload, because GitHub rejects them as invalid.
 Dependabot's own vulnerability alerts (Settings → Code security) should also be
 enabled on the repo — that's what turns a known-CVE dependency into an automatic
 remediation PR rather than just a Security-tab alert.
+
+Workflow actions are pinned to commit SHAs, with the version in a trailing
+comment, because a tag can be moved to different code. Dependabot updates both.
+Workflows get a read-only token by default. The coverage job, which pushes the
+badge and report to the wiki, has write access and runs only on `main`.
 
 Run `govulncheck ./...` locally the same way CI does:
 

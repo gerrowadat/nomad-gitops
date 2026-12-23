@@ -6,16 +6,16 @@ on:
   pull_request:
     branches: ["**"]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write        # update wiki with coverage badge + report
-      pull-requests: write   # post coverage diff comments on PRs
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -24,10 +24,30 @@ jobs:
         run: make lint
 
       - name: Test
+        run: go test -race -timeout 60s ./...
+
+  # Separate from the test job because it needs a token that can write to the
+  # repo (the wiki holds the coverage badge and report). Only main gets one, so
+  # code on a branch or PR never runs with write access.
+  coverage:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Measure coverage
         run: go test -race -timeout 60s -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Coverage report
-        uses: ncruces/go-coverage-report@v0
+        uses: ncruces/go-coverage-report@69fd9ab687d384cc6c78c31967e204abdfa21271 # v0
         with:
           coverage-file: coverage.out
           chart: true
