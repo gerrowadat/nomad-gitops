@@ -224,3 +224,38 @@ func TestRedactJobDiff_DepthCapPreventsUnboundedRecursion(t *testing.T) {
 		t.Errorf("shallow sensitive field alongside a deep chain should still be redacted: %q", cfgField.New)
 	}
 }
+
+func TestRedactJobDiff_FieldMatching(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        bool
+	}{
+		{"Meta[api-key]", "v", true},
+		{"Meta[apiKey]", "v", true},
+		{"Meta[signing_key]", "v", true},
+		{"Meta[encryption-key]", "v", true},
+		{"Meta[database_url]", "v", true},
+		{"Meta[db_auth]", "v", true},
+		{"Meta[dsn]", "v", true},
+		{"args[0]", "--password=v", true},
+		{"Config[args][1]", "v", true},
+		{"Args", "v", true}, // service check args
+		{"Authorization[0]", "Basic v", true},
+		{"Meta[upstream]", "postgres://app:pw@db:5432/x", true},
+		{"Meta[upstream]", "https://example.com/x", false},
+		{"Meta[author]", "v", false},
+		{"Meta[key]", "v", false},
+		{"image", "registry:5000/app@sha256:abc", false},
+		{"Count", "3", false},
+	} {
+		for _, f := range []*nomadapi.FieldDiff{
+			{Type: "Added", Name: tc.name, New: tc.value},
+			{Type: "Deleted", Name: tc.name, Old: tc.value},
+		} {
+			n := nomad.RedactJobDiff(&nomadapi.JobDiff{Fields: []*nomadapi.FieldDiff{f}})
+			if got := n == 1; got != tc.want {
+				t.Errorf("%s %s = %q: redacted = %v, want %v", f.Type, tc.name, tc.value, got, tc.want)
+			}
+		}
+	}
+}

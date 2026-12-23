@@ -623,6 +623,23 @@ func TestLoadFromArgs_GitTokenWithPlainHTTPRejected(t *testing.T) {
 	}
 }
 
+func TestLoadFromArgs_CredentialsInPlainHTTPURLRejected(t *testing.T) {
+	for _, url := range []string{"http://user:SEKRIT@example.com/repo.git", "HTTP://SEKRIT@example.com/repo.git"} {
+		_, err := LoadFromArgs(newFS(), []string{"--repo-url", url})
+		if err == nil {
+			t.Fatal("expected an error for credentials in a plain http:// repo URL")
+		}
+		if strings.Contains(err.Error(), "SEKRIT") {
+			t.Errorf("error repeats the credential: %v", err)
+		}
+	}
+	for _, url := range []string{"https://user:pw@example.com/repo.git", "http://example.com/@scope/repo.git"} {
+		if _, err := LoadFromArgs(newFS(), []string{"--repo-url", url}); err != nil {
+			t.Errorf("%s: unexpected error: %v", url, err)
+		}
+	}
+}
+
 func TestLoadFromArgs_GitTokenWithHTTPSAccepted(t *testing.T) {
 	os.Unsetenv("GIT_REPO_URL")
 	os.Unsetenv("GIT_TOKEN")

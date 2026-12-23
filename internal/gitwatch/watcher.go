@@ -130,7 +130,7 @@ func (w *Watcher) cloneInto(ctx context.Context) (*git.Repository, string, error
 	})
 	if err != nil {
 		w.gitFetchErrors.Inc()
-		return nil, "", fmt.Errorf("cloning %s: %w", w.cfg.RepoURL, err)
+		return nil, "", fmt.Errorf("cloning %s: %w", redactURLCredentials(w.cfg.RepoURL), redactError(err))
 	}
 
 	commit, err := headCommit(repo)
@@ -143,7 +143,7 @@ func (w *Watcher) cloneInto(ctx context.Context) (*git.Repository, string, error
 
 // Clone performs the initial clone into memory. Must be called before Run.
 func (w *Watcher) Clone(ctx context.Context) error {
-	slog.Info("Cloning repository", "url", w.cfg.RepoURL, "branch", w.cfg.Branch)
+	slog.Info("Cloning repository", "url", redactURLCredentials(w.cfg.RepoURL), "branch", w.cfg.Branch)
 
 	repo, commit, err := w.cloneInto(ctx)
 	if err != nil {
@@ -203,8 +203,14 @@ func (w *Watcher) Run(ctx context.Context) {
 // failed reclone leaves the existing clone untouched. Called only from Run, so
 // it never overlaps a pull.
 func (w *Watcher) reclone(ctx context.Context) {
-	slog.Info("Re-cloning repository to reclaim memory", "url", w.cfg.RepoURL, "branch", w.cfg.Branch)
+	slog.Info("Re-cloning repository to reclaim memory", "url", redactURLCredentials(w.cfg.RepoURL), "branch", w.cfg.Branch)
+	w.replaceClone(ctx)
+}
 
+// replaceClone fetches a fresh clone and swaps it in, firing onChange if its
+// HEAD differs from the last commit seen. On failure the existing clone is
+// kept. Like its callers, it runs only from the Run goroutine.
+func (w *Watcher) replaceClone(ctx context.Context) {
 	repo, commit, err := w.cloneInto(ctx)
 	if err != nil {
 		slog.Warn("Reclone failed, keeping existing clone", "err", err)
@@ -223,7 +229,8 @@ func (w *Watcher) reclone(ctx context.Context) {
 
 	if commit != prev {
 		// A reclone normally lands on the same HEAD, but a commit may have
-		// arrived since the last pull; treat it like any other new commit.
+		// arrived since the last pull, and one always has when a failed pull
+		// (e.g. a force-pushed branch) led here. Treat it like any other.
 		slog.Info("New commit observed during reclone", "branch", w.cfg.Branch, "commit", commit, "prev", prev)
 		if w.onChange != nil {
 			w.onChange(commit)
@@ -387,12 +394,12 @@ func (w *Watcher) pull(ctx context.Context) {
 	})
 	if err != nil && err != git.NoErrAlreadyUpToDate {
 		w.gitFetchErrors.Inc()
-		slog.Warn("Pull failed, attempting re-clone", "err", err)
-		if err2 := w.Clone(ctx); err2 != nil {
-			slog.Error("Re-clone failed", "err", err2)
-			return
-		}
-		// Clone already updated state and gauges; check if commit changed.
+		slog.Warn("Pull failed, attempting re-clone", "err", redactError(err))
+		// replaceClone records the new state itself. Falling through would
+		// read HEAD from repo, the clone just replaced, and report its old
+		// commit against the new clone's files.
+		w.replaceClone(ctx)
+		return
 	}
 
 	commit, err := headCommit(repo)
@@ -449,8 +456,9 @@ func (w *Watcher) buildAuth() (transport.AuthMethod, error) {
 // setSSHHostKeyCallback configures host key verification on auth.
 // When --git-ssh-known-hosts is set the named file is required; if it cannot
 // be opened, an error is returned. Without the flag go-git's default known_hosts
-// locations (~/..ssh/known_hosts, /etc/ssh/ssh_known_hosts) are tried. If none
-// are found, verification is skipped and a warning is logged.
+// locations (~/.ssh/known_hosts, /etc/ssh/ssh_known_hosts) are tried. If none
+// are found, no callback is set; go-git then looks in the same places itself
+// and refuses to connect, so this logs a warning saying what to configure.
 //
 // It also sets auth.HostKeyAlgorithms to the key types known_hosts holds for
 // the remote, so the server presents a key known_hosts can verify. Without
@@ -469,8 +477,8 @@ func (w *Watcher) setSSHHostKeyCallback(auth *gitssh.PublicKeys) error {
 		if w.cfg.GitSSHKnownHostsFile != "" {
 			return fmt.Errorf("loading known_hosts from %s: %w", w.cfg.GitSSHKnownHostsFile, err)
 		}
-		slog.Warn("SSH host key verification disabled: no known_hosts file found; "+
-			"set --git-ssh-known-hosts / GIT_SSH_KNOWN_HOSTS to enable verification", "err", err)
+		slog.Warn("No usable known_hosts file found; SSH connections to the git remote will be refused. "+
+			"Set --git-ssh-known-hosts / GIT_SSH_KNOWN_HOSTS to a file holding the remote's host key", "err", err)
 		return nil
 	}
 	auth.HostKeyCallback = db.HostKeyCallback()

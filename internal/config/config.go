@@ -189,7 +189,7 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 
 	fs.DurationVar(&c.DiffInterval, "diff-interval", envDurationOrDefault("DIFF_INTERVAL", time.Minute), "How often to run a diff check regardless of git changes")
 	fs.BoolVar(&c.IncludeDeadJobs, "include-dead-jobs", envBoolOrDefault("INCLUDE_DEAD_JOBS", false), "Treat dead Nomad jobs like running ones (by default dead jobs are treated as missing)")
-	fs.BoolVar(&c.RedactSecrets, "redact-secrets", envBoolOrDefault("REDACT_SECRETS", true), "Redact potentially sensitive plan-diff values (env vars, template bodies, fields with secret-like names) before storing and rendering diffs")
+	fs.BoolVar(&c.RedactSecrets, "redact-secrets", envBoolOrDefault("REDACT_SECRETS", true), "Redact potentially sensitive plan-diff values (env vars, template bodies, command args, fields with secret-like names, URLs containing a password) before storing and rendering diffs")
 	fs.StringVar(&c.DefaultUpdatePolicy, "default-update-policy", envOrDefault("DEFAULT_UPDATE_POLICY", "none"), "Update policy for managed jobs without an explicit <prefix>_update_policy meta key: none (detect only), image-only (apply drift confined to Docker image fields), full (apply any drift)")
 	fs.BoolVar(&c.EnableJobCreation, "enable-job-creation", envBoolOrDefault("ENABLE_JOB_CREATION", false), "Allow registering jobs that exist in Git but not in Nomad (first-time registration). Off by default; requires an effective update policy of full for the job.")
 	fs.DurationVar(&c.ApplyInterval, "apply-interval", envDurationOrDefault("APPLY_INTERVAL", 10*time.Second), "Fallback cadence of the apply loop; enqueued updates are also applied immediately")
@@ -228,6 +228,12 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 	// A git token over plain HTTP is sent in cleartext to the remote.
 	if c.GitToken != "" && strings.HasPrefix(strings.ToLower(c.RepoURL), "http://") {
 		return nil, fmt.Errorf("--git-token / GIT_TOKEN cannot be used with a plain http:// repo URL: the token would be sent in cleartext; use https:// or SSH instead")
+	}
+
+	// The same goes for credentials embedded in the URL itself. The message
+	// leaves the URL out so they do not reach the logs either.
+	if plainHTTPUserinfoRe.MatchString(c.RepoURL) {
+		return nil, fmt.Errorf("--repo-url / GIT_REPO_URL has credentials in a plain http:// URL: they would be sent in cleartext; use https:// or SSH instead")
 	}
 
 	switch c.DefaultUpdatePolicy {
@@ -278,6 +284,10 @@ func LoadFromArgs(fs *flag.FlagSet, args []string) (*Config, error) {
 
 	return c, nil
 }
+
+// plainHTTPUserinfoRe matches an http:// URL carrying userinfo (user:pass@ or
+// a bare token@).
+var plainHTTPUserinfoRe = regexp.MustCompile(`(?i)^http://[^/]*@`)
 
 // variablePathRe is Nomad's own validation pattern for a Variable path, from
 // the `nomad var put` documentation: "Variable paths are restricted to RFC3986
