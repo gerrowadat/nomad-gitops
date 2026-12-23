@@ -5,10 +5,16 @@
 > `nomad_botherer_*` metric names, because that is what those releases actually
 > shipped.
 
-## Unreleased
+## v1.3.1 — 2026-12-23
+
+Security and bug-fix patch release. Rebuilds on Go 1.27.5 to clear known
+standard library vulnerabilities, and fixes commit tracking after a force-push,
+credentials in logs, and gaps in redaction. Verified against Nomad 1.9.7,
+1.10.5, 1.11.3, 2.0.7 and 2.1.1 (full regression suite, each version).
 
 **Upgrade note.** A repo URL with credentials in it over plain `http://` is now
-refused at startup, as `--git-token` over `http://` already was.
+refused at startup, as `--git-token` over `http://` already was. Move such a
+deployment to `https://` or SSH before upgrading.
 
 ### Changed
 

@@ -22,6 +22,7 @@ After a successful run, add a row to the table below and update `tests/regressio
 
 | nomad-gitops | Nomad 1.9.x | Nomad 1.10.x | Nomad 1.11.x | Nomad 2.0.x | Nomad 2.1.x | Notes |
 |----------------|:-----------:|:------------:|:------------:|:-----------:|:-----------:|-------|
+| v1.3.1         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    | ✅ 2.1.1    | Security and bug-fix patch: Go 1.27.5, force-push commit tracking, wider redaction, repo URL credentials kept out of logs (no Nomad-facing change) |
 | v1.3.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    | ✅ 2.1.1    | Hybrid post-quantum TLS by default, P-256 dropped (`--tls-key-exchange`); `--git-disable-p256`; SSH host-key selection from known_hosts. First release verified on 2.1.x. The suite reaches Nomad over plain HTTP and git over `file://`, so neither the TLS policy nor SSH host-key selection is exercised by it; both are covered by unit tests against local TLS and SSH servers |
 | v1.2.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.7    |     —       | Freezes (Nomad Variables read, and write with `--enable-freeze-api`). The freeze regression tests exercise the Variables API end to end on every version above |
 | v1.1.0         | ✅ 1.9.7    | ✅ 1.10.5    | ✅ 1.11.3    | ✅ 2.0.4    |     —       | `apply_detail` on diffs; per-job drift alert; `--reclone-interval`; dependency bumps (no Nomad-facing behaviour change) |
